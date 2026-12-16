@@ -57,3 +57,42 @@ it('retains the registered innermost-first order and closes only one dialog for 
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   expect(outer.close).toHaveBeenCalledOnce();
 });
+
+const pageRows: HTMLButtonElement[] = [];
+afterEach(() => { for (const row of pageRows.splice(0)) row.remove(); });
+
+function ListHarness({ selected, onSelect, onPage }: { selected: string; onSelect: (key: string) => void; onPage: string[] }) {
+  const rows = useRef(new Map<string, HTMLButtonElement>());
+  for (const key of onPage) {
+    if (rows.current.has(key)) continue;
+    const button = document.createElement('button');
+    // Outside the React root, which empties its container when it first renders.
+    document.body.append(button);
+    pageRows.push(button);
+    rows.current.set(key, button);
+  }
+  useWorkbenchKeyboard({
+    surface: 'sidepanel', handshakeToken: 'test', dialogRefs: [], lastInnerModalCloseAtRef: useRef(0),
+    listHits: ['a', 'b', 'c', 'd', 'e'].map((threadKey) => ({ conversation: { threadKey } })) as SearchHit[],
+    selectedThreadKey: selected, checkedCount: 0, searchInputRef: useRef(null), selectAllRef: useRef(null), rowRefs: rows,
+    onFocusSearch: vi.fn(), onSelectThread: onSelect, onClearChecked: vi.fn(), onCloseOverlay: vi.fn(),
+  });
+  return null;
+}
+const press = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+it('moves to the first row on the page when the open thread is below the rows a long list has rendered', async () => {
+  const onSelect = vi.fn();
+  await act(async () => root.render(<ListHarness selected="e" onSelect={onSelect} onPage={['a', 'b']} />));
+  press('j');
+  expect(onSelect).toHaveBeenLastCalledWith('a');
+  press('k');
+  expect(onSelect).toHaveBeenLastCalledWith('b');
+});
+
+it('stays on the last row when that row is on the page', async () => {
+  const onSelect = vi.fn();
+  await act(async () => root.render(<ListHarness selected="e" onSelect={onSelect} onPage={['a', 'b', 'c', 'd', 'e']} />));
+  press('j');
+  expect(onSelect).toHaveBeenLastCalledWith('e');
+});

@@ -831,6 +831,17 @@ select.tk-select[multiple] {
   scrollbar-color: var(--line-2) transparent;
 }
 
+/* The end of a windowed list (threads/rowWindow.ts): more rows arrive when it comes near. */
+.tk-row-more {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 8px 14px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 /* A row is a rounded surface of its own; see "Bulk selection" below for hover, checked and open. */
 .tk-row-item {
   border: 1px solid transparent;

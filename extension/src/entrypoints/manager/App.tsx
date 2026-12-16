@@ -180,6 +180,7 @@ export function App() {
     reloadAll,
     summariesByThread,
     messagesByThread,
+    messagesReady,
     insightsByThread,
     vectorsByThread,
     projectNames,
@@ -1094,6 +1095,7 @@ export function App() {
     <ListPane
       placement={isPage ? 'sidebar' : 'main'}
       controlsTarget={isPage && view === 'threads' && !fused ? threadsTop : null}
+      listScope={`${activeArea}\u0001${activeQueue}`}
       repositoryFilter={repositoryFilter}
       accountFilter={accountFilter}
       runFilter={runFilter}
@@ -1166,6 +1168,7 @@ export function App() {
       insight={selectedInsight}
       summary={selectedSummary}
       messages={selectedMessages}
+      messagesLoading={!messagesReady && selectedMessages.length === 0}
       relationships={selectedRelationships}
       semanticNeighbors={semanticNeighbors}
       conversations={conversations}

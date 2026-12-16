@@ -47,6 +47,9 @@ export function useLibraryData({ surface, urlParams, handshakeAuthorizedRef, onL
   const [settings, setSettings] = useState<SettingsRecord | null>(null);
   const [conversations, setConversations] = useState<ConversationRecord[]>([]);
   const [allMessages, setAllMessages] = useState<MessageRecord[]>([]);
+  // False until the first read of the messages table lands (see reloadAll): transcripts and
+  // matches inside message text are not known yet, which is different from there being none.
+  const [messagesReady, setMessagesReady] = useState(false);
   const [summaries, setSummaries] = useState<StructuredSummaryRecord[]>([]);
   const [relationships, setRelationships] = useState<RelationshipRecord[]>([]);
   const [changeLogs, setChangeLogs] = useState<ChangeLogEntry[]>([]);
@@ -57,6 +60,8 @@ export function useLibraryData({ surface, urlParams, handshakeAuthorizedRef, onL
   const [pendingAnalysis, setPendingAnalysis] = useState(0);
 
   const initialLoadDoneRef = useRef(false);
+  // Counts reloads, so a slow messages read from an earlier reload cannot replace a later one's.
+  const loadSeqRef = useRef(0);
   // reloadAll keeps its identity (surface, urlParams) while the callback follows the latest render.
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
@@ -75,9 +80,13 @@ export function useLibraryData({ surface, urlParams, handshakeAuthorizedRef, onL
         await seedSyntheticWorkbenchLibrary(sharedDb);
       }
       const space = primarySpace(loadedSettings);
-      const [convs, msgs, sums, rels, logs, reconciled, insights, cols, vecs, pending] = await Promise.all([
+      // Messages are by far the slowest read (about 2.5 s for 100,000 of them against 0.15 s for
+      // the 5,000 threads they belong to) and nothing the list shows needs them. They are read
+      // after the list is on screen, and only then: IndexedDB answers requests in the order they
+      // were made, so a messages read started here would hold the other reads back behind it.
+      const loadSeq = ++loadSeqRef.current;
+      const [convs, sums, rels, logs, reconciled, insights, cols, vecs, pending] = await Promise.all([
         sharedDb.conversations.toArray(),
-        sharedDb.messages.toArray(),
         sharedDb.summaries.toArray(),
         sharedDb.relationships.toArray(),
         sharedDb.changeLogs.orderBy('createdAt').reverse().toArray(),
@@ -90,7 +99,6 @@ export function useLibraryData({ surface, urlParams, handshakeAuthorizedRef, onL
 
       setSettings(loadedSettings);
       setConversations(convs);
-      setAllMessages(msgs);
       setSummaries(sums);
       setRelationships(rels);
       setChangeLogs(logs);
@@ -103,6 +111,11 @@ export function useLibraryData({ surface, urlParams, handshakeAuthorizedRef, onL
       const firstLoad = !initialLoadDoneRef.current;
       if (firstLoad) initialLoadDoneRef.current = true;
       onLoadedRef.current({ settings: loadedSettings, conversations: convs, firstLoad, preserveSelectionKey });
+
+      const msgs = await sharedDb.messages.toArray();
+      if (loadSeq !== loadSeqRef.current) return;
+      setAllMessages(msgs);
+      setMessagesReady(true);
     },
     [surface, urlParams]
   );
@@ -170,6 +183,7 @@ export function useLibraryData({ surface, urlParams, handshakeAuthorizedRef, onL
     setSettings,
     conversations,
     allMessages,
+    messagesReady,
     summaries,
     relationships,
     changeLogs,
