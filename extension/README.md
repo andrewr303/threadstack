@@ -87,7 +87,7 @@ Status is set automatically too (*active*, *needs review* when the assistant is 
 - **Related threads** for every conversation, by semantic similarity.
 
 ### 5. Lives next to your chats
-- **Side panel** (default for the toolbar button): the library beside any page, with the conversation open in the current tab pinned at the top.
+- **Side panel** (default for the toolbar button): the library beside any page, with the conversation open in the current tab pinned at the top. A platform bar above the library has one logo button per pinned bot, chat or added site (Grok Bot, ChatGPT dots, Muse, Claude Duet, ChatGPT, Claude, Gemini by default). A button goes to that platform's open tab or opens a new one. The menu at the end of the bar lists every platform and pins or unpins each; the line under it shows how the platform in front is saved and offers "Capture this tab" in one tap, plus "New chat" (a new tab on a fresh conversation) for ChatGPT, Claude and Gemini. See `doc/plans/2026-12-16-side-panel-platform-switcher.md`.
 - **Overlay** on AI pages (`Alt+Shift+K`) and a **full-page library** (`Alt+Shift+M`). Side panel shortcut: `Alt+Shift+L`.
 
 ### 6. Works with Still (Sidebar Dock)

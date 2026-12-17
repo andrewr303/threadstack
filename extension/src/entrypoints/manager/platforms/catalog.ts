@@ -108,6 +108,22 @@ export function platformOfUrl(platforms: readonly Platform[], url: string | null
 }
 
 // ---------------------------------------------------------------------------------------------
+// A new conversation
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Chat products whose start page is an empty conversation (claude.ai/new, chatgpt.com,
+ * gemini.google.com/app), so "New chat" has an address to open. Add a provider here only once its
+ * start page is checked to open a fresh chat rather than a dashboard.
+ */
+const NEW_CHAT_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(['chatgpt', 'claude', 'gemini']);
+
+/** Where "New chat" goes for a platform, or null when the platform has no such page. */
+export function newChatUrl(platform: Platform): string | null {
+  return platform.provider !== null && NEW_CHAT_PROVIDERS.has(platform.provider) ? platform.url : null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Pins: the platforms on the strip, in order
 // ---------------------------------------------------------------------------------------------
 

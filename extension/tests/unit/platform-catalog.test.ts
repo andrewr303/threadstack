@@ -9,6 +9,7 @@ import { KV_KEYS, type AccountRecord, type RealmAccounts, type SessionTab } from
 import {
   buildPlatforms,
   defaultPins,
+  newChatUrl,
   pickPlatformTab,
   pinnedPlatforms,
   platformOfUrl,
@@ -17,7 +18,7 @@ import {
   type BrowserTab,
 } from '../../src/entrypoints/manager/platforms/catalog.js';
 import { OPEN_REQUEST_MAX_AGE_MS, parseOpenRequest, planOpenRequest } from '../../src/entrypoints/manager/platforms/handoff.js';
-import { goToPlatform, type PanelTabs } from '../../src/entrypoints/manager/platforms/tabs.js';
+import { goToPlatform, openNewChat, type PanelTabs } from '../../src/entrypoints/manager/platforms/tabs.js';
 
 const SITE = { origin: 'https://bot.example.com', label: 'Example Bot', addedAt: '2026-12-01T00:00:00.000Z', enabled: true };
 const OFF_SITE = { origin: 'https://off.example.com', label: 'Off', addedAt: '2026-12-01T00:00:00.000Z', enabled: false };
@@ -110,6 +111,39 @@ describe('going to a platform', () => {
     expect(await goToPlatform(api, platforms, byProvider('claude_duet'))).toBe('opened');
     expect(calls).toEqual(['focus 8', 'open https://claude.ai/duet beside 7']);
     expect(await goToPlatform({ ...api, all: async () => Promise.reject(new Error('no tabs')) }, platforms, byProvider('claude'))).toBe('failed');
+  });
+});
+
+describe('starting a new chat', () => {
+  it('has an address for ChatGPT, Claude and Gemini that belongs to that same platform, and for no one else', () => {
+    expect(newChatUrl(byProvider('chatgpt'))).toBe('https://chatgpt.com/');
+    expect(newChatUrl(byProvider('claude'))).toBe('https://claude.ai/new');
+    expect(newChatUrl(byProvider('gemini'))).toBe('https://gemini.google.com/app');
+    for (const provider of ['chatgpt', 'claude', 'gemini']) {
+      expect(detectProviderFromUrl(newChatUrl(byProvider(provider))!)).toBe(provider);
+    }
+    // The other products on those hosts have their own start pages, not a fresh chat.
+    for (const provider of ['claude_code', 'codex', 'claude_duet', 'chatgpt_dots', 'grok_bot', 'muse', 'perplexity']) {
+      expect(newChatUrl(byProvider(provider))).toBeNull();
+    }
+    expect(newChatUrl(platforms.find((p) => p.provider === null)!)).toBeNull();
+  });
+
+  it('opens a new tab beside the tab in front, and never navigates an open one', async () => {
+    const calls: string[] = [];
+    const front = tab(7, 'https://claude.ai/chat/abc');
+    const api: PanelTabs = {
+      active: async () => front,
+      all: async () => [front],
+      focus: async (t) => void calls.push(`focus ${t.id}`),
+      open: async (url, beside) => void calls.push(`open ${url} beside ${beside?.id}`),
+      watch: () => () => undefined,
+    };
+    expect(await openNewChat(api, byProvider('claude'))).toBe('opened');
+    expect(calls).toEqual(['open https://claude.ai/new beside 7']);
+    expect(await openNewChat(api, byProvider('muse'))).toBe('failed');
+    expect(await openNewChat({ ...api, open: async () => Promise.reject(new Error('blocked')) }, byProvider('gemini'))).toBe('failed');
+    expect(calls).toHaveLength(1);
   });
 });
 

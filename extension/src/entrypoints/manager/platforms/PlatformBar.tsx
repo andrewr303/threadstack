@@ -18,6 +18,7 @@ import { useEmbedAccess, type HostAccess } from '../workspace/access.js';
 import { needsSignIn } from '../workspace/state.js';
 import {
   buildPlatforms,
+  newChatUrl,
   pinnedPlatforms,
   platformOfUrl,
   platformSections,
@@ -27,7 +28,7 @@ import {
 import { requestWorkspaceOpen } from './handoff.js';
 import { useCustomSites, useStoredAccounts } from './panelData.js';
 import { PlatformLogo } from './PlatformLogo.js';
-import { chromePanelTabs, goToPlatform, useFrontTab, type PanelTabs } from './tabs.js';
+import { chromePanelTabs, goToPlatform, openNewChat, useFrontTab, type PanelTabs } from './tabs.js';
 
 export interface PlatformBarProps {
   db: ThreadStackDB;
@@ -119,6 +120,15 @@ export function PlatformBar({
     [tabs, platforms, announce]
   );
 
+  const newChat = useCallback(
+    (platform: Platform) => {
+      void openNewChat(tabs, platform).then((outcome) => {
+        announce(outcome === 'opened' ? `Opened a new ${platform.label} chat.` : `Could not open a new ${platform.label} chat.`);
+      });
+    },
+    [tabs, announce]
+  );
+
   const pin = useCallback(
     (platform: Platform) => {
       const next = togglePin(platforms, pins, platform.id);
@@ -172,6 +182,7 @@ export function PlatformBar({
           providerFilter={providerFilter}
           onProviderFilter={onProviderFilter}
           onAccessChanged={refreshFront}
+          onNewChat={newChat}
           announce={announce}
           handshakeToken={handshakeToken}
         />
@@ -295,6 +306,7 @@ function PlatformLine({
   providerFilter,
   onProviderFilter,
   onAccessChanged,
+  onNewChat,
   announce,
   handshakeToken,
 }: {
@@ -308,6 +320,7 @@ function PlatformLine({
   providerFilter: ProviderId | 'all';
   onProviderFilter: (next: ProviderId | 'all') => void;
   onAccessChanged: () => void;
+  onNewChat: (platform: Platform) => void;
   announce: (message: string) => void;
   handshakeToken: string;
 }) {
@@ -357,6 +370,11 @@ function PlatformLine({
             onClick={() => onProviderFilter(filtered ? 'all' : provider)}
           >
             {threadCount.toLocaleString()} {threadCount === 1 ? 'thread' : 'threads'}
+          </button>
+        )}
+        {newChatUrl(platform) && (
+          <button type="button" className="tk-btn tk-btn-quiet" title={`Start a new chat in a new ${platform.label} tab`} onClick={() => onNewChat(platform)}>
+            New chat
           </button>
         )}
         {entry && <PanelAccountMenu platform={platform} entry={entry} announce={announce} handshakeToken={handshakeToken} />}

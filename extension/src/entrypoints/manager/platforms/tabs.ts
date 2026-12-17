@@ -5,7 +5,7 @@
 // extension may read. A platform on a host that is not allowed yet therefore looks closed, and
 // choosing it opens a new tab until its host is allowed.
 import { useCallback, useEffect, useState } from 'react';
-import { pickPlatformTab, type BrowserTab, type Platform } from './catalog.js';
+import { newChatUrl, pickPlatformTab, type BrowserTab, type Platform } from './catalog.js';
 
 export interface PanelTabs {
   /** The tab in front of the window the person is using. */
@@ -83,6 +83,22 @@ export async function goToPlatform(tabs: PanelTabs | null, platforms: readonly P
       return 'focused';
     }
     await tabs.open(platform.url, front);
+    return 'opened';
+  } catch {
+    return 'failed';
+  }
+}
+
+/**
+ * Start a new conversation on a platform: always a new tab, beside the one in front, so the chat
+ * the person has open is not lost. Never navigates an existing tab.
+ */
+export async function openNewChat(tabs: PanelTabs | null, platform: Platform): Promise<'opened' | 'failed'> {
+  const url = newChatUrl(platform);
+  if (!url) return 'failed';
+  if (!tabs) return typeof window !== 'undefined' && window.open(url, '_blank', 'noopener') ? 'opened' : 'failed';
+  try {
+    await tabs.open(url, await tabs.active());
     return 'opened';
   } catch {
     return 'failed';
