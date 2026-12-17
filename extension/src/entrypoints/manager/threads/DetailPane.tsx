@@ -29,6 +29,8 @@ export interface DetailPaneProps {
   insight: ThreadInsight | null;
   summary: StructuredSummaryRecord | null;
   messages: MessageRecord[];
+  /** The messages table has not been read yet, so an empty `messages` says nothing about the thread. */
+  messagesLoading?: boolean;
   /** Relationships of the open thread that the user has not dismissed. */
   relationships: RelationshipRecord[];
   semanticNeighbors: RelatedThread[];
@@ -76,6 +78,7 @@ export function DetailPane({
   insight,
   summary,
   messages,
+  messagesLoading = false,
   relationships,
   semanticNeighbors,
   conversations,
@@ -310,8 +313,14 @@ export function DetailPane({
       </div>
 
       <div className="tk-section">
-        <h3 className="tk-section-h2">Captured transcript ({messages.length} messages)</h3>
-        {messages.length === 0 ? (
+        {messagesLoading ? (
+          <h3 className="tk-section-h2">Captured transcript</h3>
+        ) : (
+          <h3 className="tk-section-h2">Captured transcript ({messages.length} messages)</h3>
+        )}
+        {messagesLoading ? (
+          <div className="tk-empty-line">Loading the transcript.</div>
+        ) : messages.length === 0 ? (
           <div className="tk-empty-line">
             No message bodies captured ({conversation.coverage} state). Open the original conversation or
             import an export file to populate message turns.

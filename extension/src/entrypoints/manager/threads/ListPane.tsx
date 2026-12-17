@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useLayoutEffect, useMemo } from 'react';
+import React, { useState, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { RUN_FILTER_LABELS, type RunFilter } from './filters.js';
 import {
@@ -43,6 +43,7 @@ import {
   useThreadGrouping,
   type ThreadGroup,
 } from './grouping.js';
+import { ROW_WINDOW_STEP, useRowWindow } from './rowWindow.js';
 
 export const KANBAN_STATES: WorkflowState[] = ['active', 'needs_review', 'waiting', 'paused', 'done'];
 /** Threads shown per project card. */
@@ -91,6 +92,11 @@ export interface ListPaneProps {
   cardGroups: CardGroup[];
   /** Threads in the current view in reading order: what "Select all in view" covers. */
   viewKeys: string[];
+  /**
+   * What narrows the list besides the filters passed here (the project and the queue). The list
+   * starts again from its first rows when this or one of those filters changes.
+   */
+  listScope?: string;
   queueItemsMap: Map<string, { resurfaceReason: string }> | null;
   /** The thread open in the detail pane. */
   selectedThreadKey: string | null;
@@ -164,6 +170,7 @@ export function ListPane({
   kanbanColumns,
   cardGroups,
   viewKeys,
+  listScope = '',
   queueItemsMap,
   selectedThreadKey,
   activeTabConversation,
@@ -341,6 +348,26 @@ export function ListPane({
       remove: () => onRunFilterChange?.('all'),
     });
   }
+
+  // The flat list renders a window of its rows (rowWindow.ts). Grouped lists render whole groups.
+  const listKey = [
+    listScope, listMode, searchQuery.trim(), providerFilter, kindFilter, stateFilter, coverageFilter, sortMode,
+    typeFilter, repositoryFilter ?? '', accountFilter ?? '', runFilter,
+  ].join('\u0001');
+  const selectedIndex = useMemo(
+    () => (selectedThreadKey ? listHits.findIndex((hit) => hit.conversation.threadKey === selectedThreadKey) : -1),
+    [listHits, selectedThreadKey]
+  );
+  const rowWindow = useRowWindow(listHits.length, selectedIndex, listKey);
+  const rowListRef = useRef<HTMLUListElement>(null);
+  const shownListKey = useRef(listKey);
+  useLayoutEffect(() => {
+    if (shownListKey.current === listKey) return;
+    shownListKey.current = listKey;
+    // A different list starts at its first row; the old offset pointed into the previous one.
+    if (rowListRef.current) rowListRef.current.scrollTop = 0;
+  }, [listKey]);
+  const rowsNotShown = listHits.length - rowWindow.shown;
 
   const renderRow = (hit: SearchHit) => {
     const c = hit.conversation;
@@ -887,7 +914,17 @@ export function ListPane({
           ) : groups ? (
             renderGroups(groups)
           ) : (
-            <ul className="tk-row-list">{listHits.map(renderRow)}</ul>
+            <ul className="tk-row-list" ref={rowListRef}>
+              {(rowsNotShown > 0 ? listHits.slice(0, rowWindow.shown) : listHits).map(renderRow)}
+              {rowsNotShown > 0 && (
+                <li className="tk-row-more" ref={rowWindow.endRef}>
+                  <button type="button" className="tk-linklike" onClick={rowWindow.showMore}>
+                    Show {Math.min(ROW_WINDOW_STEP, rowsNotShown)} more
+                  </button>
+                  <span className="tk-tabular">{rowsNotShown.toLocaleString()} not shown yet</span>
+                </li>
+              )}
+            </ul>
           )}
         </>
       )}

@@ -174,6 +174,48 @@ function asEmbedded(record: AccountRecord): AccountRecord {
   return record.mode === 'isolated' ? { ...record, mode: 'embedded', hasJar: false, signedIn: record.signedIn === 'yes' ? 'unknown' : record.signedIn } : record;
 }
 
+/** The stored choice when it still names an embedded account of the realm, else the primary. */
+function activeIdFor(realm: RealmInfo, accounts: AccountRecord[], map: ActiveAccounts): string {
+  const chosen = map[realm.id];
+  if (chosen && accounts.some((a) => a.id === chosen && a.mode === 'embedded')) return chosen;
+  return primaryAccountId(realm.id);
+}
+
+/**
+ * The accounts as they are stored, for a page that only shows them (the side panel, which may
+ * not send workspace commands). Unlike the service's `list` it writes nothing: a sign-in whose
+ * first account has not been created yet is left out, and an account that used to open in its
+ * own window is reported as a profile without being rewritten.
+ */
+export async function readStoredAccounts(db: ThreadStackDB): Promise<RealmAccounts[]> {
+  const [stored, active, pending] = await Promise.all([
+    db.accounts.toArray(),
+    db.kv.get(KV_KEYS.activeAccounts),
+    db.kv.get(KV_KEYS.pendingSignIn),
+  ]);
+  const byRealm = new Map<string, AccountRecord[]>();
+  for (const account of stored.map(asEmbedded)) {
+    const list = byRealm.get(account.realm) ?? [];
+    list.push(account);
+    byRealm.set(account.realm, list);
+  }
+  const map = readActiveMap(active?.value);
+  const pendingSignIn = readPendingValue(pending?.value);
+  const realms: RealmAccounts[] = [];
+  for (const [realmId, accounts] of byRealm) {
+    const realm = realmById(realmId);
+    if (!realm) continue;
+    accounts.sort(byOrder);
+    realms.push({
+      realm,
+      accounts,
+      activeAccountId: activeIdFor(realm, accounts, map),
+      pendingSignIn: pendingSignIn && pendingSignIn.realm === realm.id ? pendingSignIn : null,
+    });
+  }
+  return realms;
+}
+
 export function createAccountService(db: ThreadStackDB, env: AccountsEnv): AccountService {
   const locks = new Map<string, Promise<unknown>>();
   const lastSwitchAt = new Map<string, number>();
@@ -274,13 +316,6 @@ export function createAccountService(db: ThreadStackDB, env: AccountsEnv): Accou
 
   async function activeMap(): Promise<ActiveAccounts> {
     return readActiveMap((await db.kv.get(KV_KEYS.activeAccounts))?.value);
-  }
-
-  /** The stored choice when it still names an embedded account of the realm, else the primary. */
-  function activeIdFor(realm: RealmInfo, accounts: AccountRecord[], map: ActiveAccounts): string {
-    const chosen = map[realm.id];
-    if (chosen && accounts.some((a) => a.id === chosen && a.mode === 'embedded')) return chosen;
-    return primaryAccountId(realm.id);
   }
 
   /** Must run inside a transaction that includes db.kv. */

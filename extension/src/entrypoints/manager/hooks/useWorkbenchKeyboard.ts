@@ -149,6 +149,11 @@ export function useWorkbenchKeyboard({
         while (anyShown && nextIdx >= 0 && nextIdx < listHits.length && !shown(listHits[nextIdx].conversation.threadKey)) {
           nextIdx += step;
         }
+        if (nextIdx >= listHits.length && anyShown && curIdx >= 0 && !shown(listHits[curIdx].conversation.threadKey)) {
+          // The open thread is below the rows on the page (a long list shows its first rows and
+          // adds more on scroll), so there is no row after it to move to: start from the top.
+          nextIdx = listHits.findIndex((h) => shown(h.conversation.threadKey));
+        }
         if (nextIdx < 0 || nextIdx >= listHits.length) {
           // Past either end: stay on the first or last row, as before.
           nextIdx = curIdx < 0 ? 0 : curIdx;

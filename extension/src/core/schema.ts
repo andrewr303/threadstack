@@ -927,6 +927,11 @@ export interface SettingsRecord {
   threadsGroupBy: ThreadsGroupBy;
   /** How the Threads list is ordered (kept across reloads; filters are not). */
   threadsSort?: LensSort;
+  /**
+   * The platforms on the side panel's bar, in order, as `provider:<id>` or `site:<origin>`.
+   * Absent until the person pins or unpins one; the bar then shows its default set.
+   */
+  panelPins?: string[];
   /** Hidden columns and row order of the Table view. */
   threadsTable?: ThreadsTableLayout;
   /** Grouping and order of the side navigation's session list. */
@@ -1194,6 +1199,15 @@ export const DEFAULT_SETTINGS: SettingsRecord = {
  * Merge a stored (possibly older) settings record over the defaults so every
  * field and every provider entry exists. Unknown legacy values are kept.
  */
+/** At most this many platforms can be pinned to the side panel's bar. */
+export const MAX_PANEL_PINS = 40;
+
+function normalizePanelPins(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const pins = raw.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 300);
+  return Array.from(new Set(pins)).slice(0, MAX_PANEL_PINS);
+}
+
 export function normalizeSettings(raw: Partial<SettingsRecord> | null | undefined): SettingsRecord {
   const base = raw ?? {};
   return {
@@ -1234,6 +1248,7 @@ export function normalizeSettings(raw: Partial<SettingsRecord> | null | undefine
       ? (base.threadsGroupBy as ThreadsGroupBy)
       : DEFAULT_SETTINGS.threadsGroupBy,
     threadsSort: LENS_SORT.includes(base.threadsSort as LensSort) ? (base.threadsSort as LensSort) : 'recent',
+    panelPins: normalizePanelPins(base.panelPins),
     threadsTable: normalizeTableLayout(base.threadsTable),
     railLens: normalizeSurfaceLens(base.railLens, DEFAULT_RAIL_LENS),
     dashboardLens: normalizeSurfaceLens(base.dashboardLens, DEFAULT_DASHBOARD_LENS),
