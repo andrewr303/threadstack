@@ -252,6 +252,8 @@ async function mountApp(options: { surface?: 'sidepanel'; tabUrl?: string; land?
   if (options.surface) document.documentElement.dataset.surface = options.surface;
   await act(async () => root.render(<App />));
   await waitFor(() => qa('.tk-row-item').length > 0, 'library rows');
+  // The list is shown before the message bodies are read; a recording waits for both.
+  await waitFor(() => !host.textContent?.includes('Loading the transcript.'), 'message bodies');
   await settle();
 }
 

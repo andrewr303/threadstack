@@ -313,9 +313,11 @@ export function DetailPane({
       </div>
 
       <div className="tk-section">
-        <h3 className="tk-section-h2">
-          {messagesLoading ? 'Captured transcript' : `Captured transcript (${messages.length} messages)`}
-        </h3>
+        {messagesLoading ? (
+          <h3 className="tk-section-h2">Captured transcript</h3>
+        ) : (
+          <h3 className="tk-section-h2">Captured transcript ({messages.length} messages)</h3>
+        )}
         {messagesLoading ? (
           <div className="tk-empty-line">Loading the transcript.</div>
         ) : messages.length === 0 ? (
