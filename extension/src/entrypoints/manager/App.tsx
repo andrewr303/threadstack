@@ -13,27 +13,28 @@ import {
   type WorkflowState,
 } from '../../core/schema.js';
 import { saveSettingsPatch, updateManualThreadFields } from '../../core/db.js';
-import { PROVIDER_IDS, detectProviderFromUrl, extractConversationIdFromUrl } from '../../core/providers.js';
-import { LOCAL_SPACE, primarySpace } from '../../core/embeddings.js';
-import { providerCategory } from '../../core/providers.js';
-import { findRelatedThreads } from '../../core/related.js';
+import { PROVIDER_IDS } from '../../core/providers.js';
 import { hasClaudeKey } from '../../core/ai/claude.js';
 import { enqueueLibraryAnalysis, processThreadsLocally } from '../../core/pipeline.js';
 import { notifyBackground, openModal, sharedDb } from './shared.js';
 import { SettingsDialog } from './SettingsDialog.js';
 import { ImportDialog, describeReport, syncSavedFolders } from './ImportDialog.js';
-import type { RelatedThread } from './ThreadOverview.js';
 import { StaleBuildBanner, useDiagnostics } from './Diagnostics.js';
 import { RestoreOfferBanner } from './accounts/RestoreOfferBanner.js';
 import { SendToStillDialog, type SendRequest } from './SidebarDock.js';
-import { configureDockClient, dockSyncNow, useDockState } from './dock.js';
+import { dockSyncNow, useDockState } from './dock.js';
 import { isRemoteAllowed, localOnlyProjectNames } from '../../core/privacy.js';
 import type { SectionId } from './SettingsDialog.js';
 import { selectRange, type ThreadSortMode } from './BulkActions.js';
 import { SESSION_KINDS, sanitizeSort, type SessionKind, type ShowInThreadsRequest } from './workspace/lens.js';
+import { useActiveTabThread } from './hooks/useActiveTabThread.js';
 import { useAnalysisRunner } from './hooks/useAnalysisRunner.js';
 import { useLibraryData } from './hooks/useLibraryData.js';
+import { useLiveReload } from './hooks/useLiveReload.js';
+import { useOverlayHandshake } from './hooks/useOverlayHandshake.js';
 import { useOrganize } from './hooks/useOrganize.js';
+import { useSemanticNeighbors } from './hooks/useSemanticNeighbors.js';
+import { useStartPageLanding } from './hooks/useStartPageLanding.js';
 import { useThreadActions } from './hooks/useThreadActions.js';
 import { useThreadSearch } from './hooks/useThreadSearch.js';
 import { useWorkbenchKeyboard } from './hooks/useWorkbenchKeyboard.js';
@@ -67,9 +68,6 @@ import { usePaperclipManagerActions } from './paperclip-actions.js';
 
 type Surface = 'overlay' | 'page' | 'sidepanel';
 
-/** sessionStorage: this browser tab has already landed on the start page once. */
-const LANDED_KEY = 'threadkeeper.landed';
-
 function useEffectiveTheme(theme: SettingsRecord['theme'] | undefined): 'light' | 'dark' {
   const query = useMemo(
     () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null),
@@ -100,16 +98,9 @@ export function App() {
         ? 'sidepanel'
         : 'page';
   const handshakeToken = useMemo(() => urlParams.get('token') ?? '', [urlParams]);
-  const [overlayHandshakeState, setOverlayHandshakeState] = useState<'pending' | 'authorized' | 'rejected'>(
-    isUnauthenticatedFrame ? 'rejected' : surface === 'overlay' ? 'pending' : 'authorized'
-  );
-  const [overlayHandshakeError, setOverlayHandshakeError] = useState<string | null>(
-    isUnauthenticatedFrame ? 'Framing manager.html without surface=overlay is forbidden' : null
-  );
-  const handshakeAuthorizedRef = useRef<boolean>(!isFramed && surface !== 'overlay');
-  // The overlay proves its handshake on DOCK_SEND, like the other privileged overlay messages.
-  useMemo(() => configureDockClient({ handshakeToken: surface === 'overlay' ? handshakeToken : '' }), [surface, handshakeToken]);
-  const dock = useDockState(overlayHandshakeState === 'authorized');
+  const handshake = useOverlayHandshake({ surface, isFramed, isUnauthenticatedFrame, handshakeToken });
+  const handshakeAuthorizedRef = handshake.authorizedRef;
+  const dock = useDockState(handshake.state === 'authorized');
   const stillPaired = Boolean(dock.state?.paired);
 
   const diagnostics = useDiagnostics();
@@ -133,7 +124,6 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [newProjectDraft, setNewProjectDraft] = useState<string | null>(null);
   const [showAllMessages, setShowAllMessages] = useState(false);
-  const [activeTabThreadKey, setActiveTabThreadKey] = useState<string | null>(null);
   // Checked rows for bulk actions; separate from the opened thread (selectedThreadKey).
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
   // Workspace filters of the Threads list (full page).
@@ -164,7 +154,6 @@ export function App() {
   const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const selectedKeyRef = useRef<string | null>(null);
   const backfillStartedRef = useRef(false);
-  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const authorized = () => !(surface === 'overlay' && !handshakeAuthorizedRef.current);
 
@@ -217,71 +206,8 @@ export function App() {
     },
   });
 
-  const scheduleReload = useCallback(() => {
-    if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-    reloadTimerRef.current = setTimeout(() => void reloadAll(selectedKeyRef.current), 700);
-  }, [reloadAll]);
-
-  // ---- Overlay handshake ----
-  useEffect(() => {
-    if (isUnauthenticatedFrame) {
-      setOverlayHandshakeState('rejected');
-      setOverlayHandshakeError('Framing manager.html without surface=overlay is forbidden');
-      return;
-    }
-    if (surface !== 'overlay') {
-      handshakeAuthorizedRef.current = true;
-      void reloadAll();
-      return;
-    }
-    try {
-      const cleanParams = new URLSearchParams(window.location.search);
-      cleanParams.delete('token');
-      window.history.replaceState(null, '', `${window.location.pathname}?${cleanParams.toString()}`);
-    } catch {
-      // ignore replaceState failure
-    }
-    if (!handshakeToken || handshakeToken.length < 16) {
-      setOverlayHandshakeState('rejected');
-      setOverlayHandshakeError('Missing or invalid overlay handshakeToken');
-      return;
-    }
-    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-      chrome.runtime.sendMessage(
-        { type: 'REDEEM_OVERLAY_HANDSHAKE', handshakeToken },
-        (resp: { ok?: boolean; error?: string } | undefined) => {
-          if (resp?.ok) {
-            handshakeAuthorizedRef.current = true;
-            setOverlayHandshakeState('authorized');
-            void reloadAll();
-          } else {
-            handshakeAuthorizedRef.current = false;
-            setOverlayHandshakeState('rejected');
-            setOverlayHandshakeError(resp?.error ?? 'Overlay handshake token rejected');
-          }
-        }
-      );
-    } else {
-      handshakeAuthorizedRef.current = true;
-      setOverlayHandshakeState('authorized');
-      void reloadAll();
-    }
-  }, []);
-
-  // ---- Live updates from the service worker (captures, background analysis) ----
-  useEffect(() => {
-    if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return;
-    const listener = (message: { type?: string }) => {
-      if (message?.type === 'LIBRARY_CHANGED' && handshakeAuthorizedRef.current) scheduleReload();
-    };
-    chrome.runtime.onMessage.addListener(listener);
-    const onFocus = () => handshakeAuthorizedRef.current && scheduleReload();
-    window.addEventListener('focus', onFocus);
-    return () => {
-      chrome.runtime.onMessage.removeListener(listener);
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [scheduleReload]);
+  useEffect(() => handshake.redeem(() => void reloadAll()), []);
+  useLiveReload({ reloadAll, selectedKeyRef, authorizedRef: handshakeAuthorizedRef });
 
   const effectiveTheme = useEffectiveTheme(settings?.theme);
   useEffect(() => {
@@ -524,26 +450,7 @@ export function App() {
     );
   }, [relationships, selectedConversation]);
 
-  // Related threads: the same session under another account, the same pull request, branch or
-  // repository first, then threads that are similar in meaning (core/related.ts).
-  const semanticNeighbors: RelatedThread[] = useMemo(() => {
-    if (!selectedConversation || !settings) return [];
-    const space = primarySpace(settings);
-    const own = vectorsByThread.get(selectedConversation.threadKey);
-    const spaceId = own?.has(space.id) ? space.id : LOCAL_SPACE;
-    const byKey = new Map(conversations.map((c) => [c.threadKey, c]));
-    return findRelatedThreads({
-      selected: selectedConversation,
-      conversations,
-      vectorOf: (threadKey) => vectorsByThread.get(threadKey)?.get(spaceId),
-      threshold: spaceId === space.id ? space.relatedThreshold : 0.3,
-      limit: 8,
-      isCodingProvider: (provider) => providerCategory(provider) === 'coding_agent',
-    }).flatMap((r) => {
-      const conv = byKey.get(r.threadKey);
-      return conv ? [{ conv, similarity: r.similarity ?? 0, reason: r.reason }] : [];
-    });
-  }, [selectedConversation, vectorsByThread, conversations, settings]);
+  const semanticNeighbors = useSemanticNeighbors(selectedConversation, settings, conversations, vectorsByThread);
 
   const providerOptions = useMemo(
     () => PROVIDER_IDS.filter((id) => (counts?.providerCounts[id] ?? 0) > 0 || id === providerFilter),
@@ -587,38 +494,7 @@ export function App() {
   }, [settings, conversations, insightRows]);
 
   // ---- Side panel: follow the conversation open in the active tab ----
-  useEffect(() => {
-    if (surface === 'overlay' || typeof chrome === 'undefined' || !chrome.tabs?.query) return;
-    const update = async () => {
-      try {
-        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        const url = tab?.url ?? '';
-        const provider = detectProviderFromUrl(url);
-        const convId = extractConversationIdFromUrl(url);
-        if (!provider || !convId) {
-          setActiveTabThreadKey(null);
-          return;
-        }
-        const match = (await sharedDb.conversations.where('sourceConversationId').equals(convId).toArray()).find(
-          (c) => c.provider === provider && c.branchId === 'main'
-        );
-        setActiveTabThreadKey(match?.threadKey ?? null);
-      } catch {
-        setActiveTabThreadKey(null);
-      }
-    };
-    void update();
-    const onActivated = () => void update();
-    const onUpdated = (_id: number, info: { url?: string; status?: string }) => {
-      if (info.url || info.status === 'complete') void update();
-    };
-    chrome.tabs.onActivated?.addListener(onActivated);
-    chrome.tabs.onUpdated?.addListener(onUpdated);
-    return () => {
-      chrome.tabs.onActivated?.removeListener(onActivated);
-      chrome.tabs.onUpdated?.removeListener(onUpdated);
-    };
-  }, [surface, conversations.length]);
+  const activeTabThreadKey = useActiveTabThread(surface !== 'overlay', conversations.length);
 
   // ---- Handlers ----
   const handleSelectThread = (threadKey: string) => {
@@ -719,26 +595,15 @@ export function App() {
   const conversationByKey = useMemo(() => new Map(conversations.map((c) => [c.threadKey, c])), [conversations]);
 
   // ---- Landing: the start page, once per browser tab ----
-  // Opening ThreadStack lands on the person's start page (Claude Code unless changed in
-  // Settings; "where I left off" skips this). A link that names a thread, a view or a search is
-  // followed instead, and a reload of the page (which the workspace does to change accounts)
-  // stays where it was.
-  const landed = useRef(false);
-  const openStartPage = workspace.openStartPage;
-  useEffect(() => {
-    if (!isPage || landed.current || !settings || !workspace.ready || !workspace.embedding) return;
-    landed.current = true;
-    let seenBefore = false;
-    try {
-      seenBefore = window.sessionStorage.getItem(LANDED_KEY) === '1';
-      window.sessionStorage.setItem(LANDED_KEY, '1');
-    } catch {
-      // storage blocked: land every time
-    }
-    const linked = urlParams.has('threadKey') || urlParams.has('view') || urlParams.has('q');
-    if (seenBefore || linked || !settings.startPage) return;
-    if (openStartPage(settings.startPage).ok) void persistSettingPatch({ activeView: 'browse' });
-  }, [isPage, settings, workspace.ready, workspace.embedding, openStartPage, urlParams, persistSettingPatch]);
+  useStartPageLanding({
+    enabled: isPage,
+    settings,
+    workspaceReady: workspace.ready,
+    embedding: workspace.embedding,
+    openStartPage: workspace.openStartPage,
+    urlParams,
+    persistSettingPatch,
+  });
 
   const setView = useCallback(
     (next: WorkspaceView) => {
@@ -1031,12 +896,12 @@ export function App() {
 
   const latestUndoableLog = changeLogs.find((c) => !c.undone);
 
-  if (surface === 'overlay' && overlayHandshakeState !== 'authorized') {
-    if (overlayHandshakeState === 'rejected') {
+  if (surface === 'overlay' && handshake.state !== 'authorized') {
+    if (handshake.state === 'rejected') {
       return (
         <div className="tk-workbench" data-surface="overlay" data-testid="overlay-handshake-rejected" role="alert" style={{ padding: 24 }}>
           <strong>Unauthorized overlay frame rejected</strong>
-          <p style={{ marginTop: 8 }}>{overlayHandshakeError}</p>
+          <p style={{ marginTop: 8 }}>{handshake.error}</p>
         </div>
       );
     }
