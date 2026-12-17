@@ -1,0 +1,140 @@
+/* The side panel's platform bar (platforms/PlatformBar.tsx): the strip of platform buttons, the
+   "All platforms" menu, and the line about the platform in front. This file joins after
+   00-foundation.css, so a rule here on a class that also carries .tk-icon-btn or .tk-pop must not
+   repeat a property those set (size, colour, z-index): foundation's value is the one that ships. */
+
+.tk-platbar {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.tk-platbar-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  padding: 0 8px;
+}
+
+/* More pinned platforms than fit scroll sideways; every platform is also in the menu. */
+.tk-platbar-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tk-platbar-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.tk-platbar-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--line-2);
+}
+
+.tk-platlogo {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--text);
+}
+
+/* A product that shares its mark with the one it lives in (ChatGPT dots, Claude Duet). */
+.tk-platlogo[data-variant="true"]::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.tk-platmenu {
+  position: fixed;
+  right: 8px;
+  width: min(300px, calc(100vw - 16px));
+  overflow-y: auto;
+}
+
+.tk-platmenu-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px;
+}
+
+.tk-platmenu-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-platmenu-pin[aria-checked="true"] {
+  color: var(--accent);
+}
+
+.tk-platbar-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.tk-platbar-about {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tk-platbar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tk-platbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tk-platbar-threads[aria-pressed="true"] {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.tk-platbar-accounts {
+  left: 8px;
+}
+
+.tk-platbar-result {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.tk-platbar-result[data-ok="false"] {
+  color: var(--danger, var(--text));
+}
