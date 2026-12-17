@@ -29,6 +29,7 @@ import {
   type CustomSitesState,
 } from '../../core/custom-sites.js';
 import { releasableOrigins } from '../../core/host-access.js';
+import { captureTab } from './captureTab.js';
 
 interface Props {
   settings: SettingsRecord;
@@ -177,16 +178,8 @@ export function CaptureSettings({ settings, onPatch }: Props) {
   const captureThisTab = () => {
     setCapturing(true);
     setResult(null);
-    void sendToBackground<{ ok?: boolean; error?: string; status?: string; title?: string; messages?: number }>({ type: 'CAPTURE_TAB_NOW' })
-      .then((resp) => {
-        if (!resp) setResult({ ok: false, text: 'Capture this tab works when ThreadStack runs as an extension.' });
-        else if (!resp.ok) setResult({ ok: false, text: resp.error ?? 'Nothing was captured.' });
-        else {
-          const what = resp.title ? `“${resp.title}”` : 'The conversation';
-          const count = typeof resp.messages === 'number' ? ` (${resp.messages} message${resp.messages === 1 ? '' : 's'})` : '';
-          setResult({ ok: true, text: resp.status === 'unchanged' ? `${what} is already up to date${count}.` : `Saved ${what}${count}.` });
-        }
-      })
+    void captureTab()
+      .then(setResult)
       .finally(() => setCapturing(false));
   };
 

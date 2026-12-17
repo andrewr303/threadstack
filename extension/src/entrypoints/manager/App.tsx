@@ -55,6 +55,8 @@ import { SessionPalette } from './shell/SessionPalette.js';
 import { FrameStage } from './workspace/FrameStage.js';
 import { WorkspaceProvider, type ThreadAccount, type WorkspaceContextValue } from './workspace/context.js';
 import { accountForThread, embedTargetFor, needsSignIn, threadTabId } from './workspace/state.js';
+import { planOpenRequest, useWorkspaceOpenRequests } from './platforms/handoff.js';
+import { PlatformBar } from './platforms/PlatformBar.js';
 import { useWorkspace } from './workspace/useWorkspace.js';
 import { PaperclipView, type PaperclipFrameControl, type PaperclipNavigation } from './PaperclipView.js';
 import { INITIAL_FUSION, fusedRoute, fusionReducer, usePaperclipFusionDom, type FusionAction } from './PaperclipFusion.js';
@@ -765,6 +767,16 @@ export function App() {
     const placedView = fusion.slotView === 'dashboard' ? 'session-board' : fusion.slotView;
     paperclipControl.current?.post({ type: 'placed', view: placedView });
   }, [fused, fusion.slotSeq]); // slotSeq: batched ready+slot or slot null+slot view keep slotView equal
+  // The side panel asked for a platform as a certain account (platforms/handoff.ts). Declared
+  // after the landing effect, so on a fresh page the asked-for tab ends up in front of the start page.
+  useWorkspaceOpenRequests(isPage && workspace.ready, (request) => {
+    const plan = planOpenRequest(request, workspace.state.tabs, workspace.realms);
+    if (!plan) return;
+    setView('browse');
+    if (plan.kind === 'activate') workspace.activateTab(plan.tabId);
+    else workspace.openUrl(plan.url, { accountId: plan.accountId, activate: true });
+  });
+
   // "Show all" in the side navigation: Threads, narrowed to the group it was pressed on.
   const showInThreads = useCallback(
     (request: ShowInThreadsRequest) => {
@@ -1406,6 +1418,20 @@ export function App() {
           </FrameStage>
         ) : (
           <>
+            {surface === 'sidepanel' && (
+              <PlatformBar
+                db={sharedDb}
+                settings={settings}
+                patchSettings={persistSettingPatch}
+                threadCounts={counts?.providerCounts}
+                providerFilter={providerFilter}
+                onProviderFilter={setProviderFilter}
+                onAddSite={() => openSettingsAt('capture')}
+                announce={setStatusAnnouncement}
+                handshakeToken={handshakeToken}
+              />
+            )}
+
             {headerBar}
 
             <StaleBuildBanner snapshot={diagnostics.snapshot} />
