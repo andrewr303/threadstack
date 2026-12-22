@@ -35,7 +35,7 @@ Read a rule's full body only when you make a design decision in its area (a new 
 ## 3. Traps in the layout
 
 - `extension/` is outside the pnpm workspace on purpose: it uses React 18 and Paperclip uses React 19. Install it with `npm ci --prefix extension`.
-- Do not run `npm run build` or `npm run check` inside `extension/` to test a change. They write to `extension/.output/chrome-mv3`, and a browser that has loaded that folder reloads itself with your build. `pnpm run check:extension` from the root builds only into `/tmp/tk-build`.
+- Do not run `npm run build` or `npm run check` inside `extension/`. They write to `extension/.output/chrome-mv3`, and a browser that has loaded that folder reloads itself with your build, so each run is a deployment. To test a change, run `pnpm run check:extension` from the root. It builds only into `/tmp/tk-build`.
 - Run `pnpm run deploy:extension` only with authorization for that deployment. Never regenerate the extension key: a changed extension ID opens an empty library.
 - Identifiers that still say `threadkeeper` are intentional. Renaming one breaks a connection or orphans stored data. The table in `doc/threadstack.md` explains each one.
 - `skills/`, `packages/skills-catalog/` and `packages/teams-catalog/` ship to the app's own agents. Skills for working on this repo are in `.agents/skills/`.
@@ -86,8 +86,8 @@ Without `--base`, `pnpm verify` stops with "Cannot resolve a base". "Incremental
 
 - **Exit 2 from `pnpm verify` means the change needs broader coverage.** Close the gap with focused checks, or choose `pnpm verify --full` explicitly. Do not automatically follow exit 2 with a full local run.
 - **Do not default to repo-wide checks.** Use the broad commands below only when they close a real remaining gap, such as a local platform fault or an explicit full-suite qualification. Do not repeat a full run just to prepare a PR, resume a chat, or repeat a pass whose inputs did not change.
-- **A PR-ready handoff needs passing typecheck, build and tests for the final revision.** PR CI does not supply them here (section 1), so run them locally for the packages you changed. Any applicable CI check that does run must pass too. Record the scope, revision, environment and results, with links where they exist.
-- **A selected local pass has limits.** It does not replace release qualification, browser acceptance, or a platform-specific regression check.
+- **A PR-ready handoff needs passing typecheck, build and tests for the final revision.** PR CI does not supply them here (section 1), so run them locally for every package you changed and every package that depends on it. `pnpm --filter "...<package>" typecheck` covers both, and `build` works the same way. Any applicable CI check that does run must pass too. Record the scope, revision, environment and results, with links where they exist.
+- **A selected local pass has limits.** It does not replace a required CI check, release qualification, browser acceptance, or a platform-specific regression check.
 - **Browser suites are opt-in.** Run `pnpm test:e2e` and `pnpm test:release-smoke` only when your change touches them or you are verifying CI or release flows.
 - **Evidence expires.** After edits or a rebase, rerun the affected checks. A failed or interrupted attempt is never a pass.
 - **Report gaps.** Say what you did not run and why.
@@ -114,6 +114,6 @@ The maps under `maps/` are optional references, not proof that a journey passed.
 
 ## 9. Pull requests and done
 
-A change is done when it does what the task asked, keeps the rules in section 5, has the evidence from section 7, and updates docs for any changed behavior or command.
+A change is done when it does what the task asked, keeps the rules in section 5, has the evidence from section 7 with any acceptance or platform-specific gap resolved, and updates docs for any changed behavior or command.
 
 Fill in every section of [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), including Model Used, however you create the pull request. Do not write an ad-hoc body. See "PR Requirements" in `CONTRIBUTING.md`.
