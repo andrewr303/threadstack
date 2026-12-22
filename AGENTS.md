@@ -1,216 +1,119 @@
 # AGENTS.md
 
-Guidance for human and AI contributors working in this repository.
+Instructions for people and AI agents who change this repository.
 
-This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.
-The invariants and rules below record what has been decided so far. If you think one of them is wrong, say so and propose the change; do not work around it.
+This codebase is yours: what it is for and how it is built are your call. The rules below record what has been decided so far. If you think one of them is wrong, say so and propose the change; do not work around it.
 
-## 1. Purpose
+## 1. What this repo is
 
-Paperclip is a control plane for AI-agent companies.
-The code and its tests are the source of truth for current behavior.
-The focused docs under `doc/` are background. They can be out of date, so do not treat them as requirements when they disagree with the code or with the task.
+This is a hard fork of Paperclip, a control plane for AI-agent companies, plus the ThreadStack browser extension in `extension/`. Paperclip core files may be edited, and upstream is not followed. Some inherited docs and scripts still assume the upstream repository:
 
-## 2. Read This First
+- The default branch here is `main`. Inherited docs and scripts say `master` and `origin/master`, which do not exist here.
+- The main pull request checks do not run here. Both jobs in `.github/workflows/pr.yml` are limited to other repository names, so GitHub shows them as skipped. Skipped is not passed.
 
-Read the doc that matches your change before you start:
+The code and its tests are the source of truth for current behavior. The docs under `doc/` are background. When they disagree with the code or with the task, do not treat them as requirements.
+
+## 2. Read before you start
 
 | Your change touches | Read |
 | --- | --- |
 | Product behavior or scope | `doc/GOAL.md`, `doc/PRODUCT.md` |
-| Setup, commands, testing, worktrees | `doc/DEVELOPING.md` |
+| Setup, commands, testing, worktrees | The matching section of `doc/DEVELOPING.md` (it is very long) |
 | Schema, migrations, DB clients | `doc/DATABASE.md` |
-| An Apps catalog connection | `doc/connections/CONNECTOR-PLAYBOOK.md` (the canonical connection authoring runbook) |
+| An Apps catalog connection | `doc/connections/CONNECTOR-PLAYBOOK.md` |
 | Anything under `ui/` | `DESIGN.md` |
 | The ThreadStack extension (`extension/`) or its Paperclip bridge | `doc/threadstack.md`, `extension/README.md` |
 
-### Scoped repository rules
-
-`rules/*.mdc` holds the architecture rules that reviewers apply to a pull
-request. Each file starts with a short header: `description` is a one-sentence
-summary of the rule, `globs` lists the files it covers, and `alwaysApply: true`
-means it covers the whole repository.
-
-You do not need to read the rule bodies before every change. List the headers to
-see which rules exist and what each one asks for:
+Architecture rules that reviewers apply are in `rules/*.mdc`. List the headers and make your change satisfy each `description` whose `globs` cover your files (`alwaysApply: true` covers the whole repository):
 
 ```sh
 grep -E '^(description|globs|alwaysApply):' rules/*.mdc
 ```
 
-Write the change so that it satisfies the descriptions of the rules that cover
-your files. Read the full body of a rule only in these cases:
+Read a rule's full body only when you make a design decision in its area (a new module, a background worker, persisted state), when the description does not tell you whether you comply, or when a reviewer cites it. To add or change a rule, read `rules/README.md` first.
 
-- You are making a design decision in the area the rule covers, such as adding a
-  module, a background worker, or persisted state.
-- The description does not tell you whether your change complies.
-- A reviewer cites the rule.
+## 3. Traps in the layout
 
-These rules supplement this file and any applicable nested `AGENTS.md`
-instructions. See [`rules/README.md`](rules/README.md) for rule authoring and
-Greptile setup.
+- `extension/` is outside the pnpm workspace on purpose: it uses React 18 and Paperclip uses React 19. Install it with `npm ci --prefix extension`.
+- Do not run `npm run build` or `npm run check` inside `extension/` to test a change. They write to `extension/.output/chrome-mv3`, and a browser that has loaded that folder reloads itself with your build. `pnpm run check:extension` from the root builds only into `/tmp/tk-build`.
+- Run `pnpm run deploy:extension` only with authorization for that deployment. Never regenerate the extension key: a changed extension ID opens an empty library.
+- Identifiers that still say `threadkeeper` are intentional. Renaming one breaks a connection or orphans stored data. The table in `doc/threadstack.md` explains each one.
+- `skills/`, `packages/skills-catalog/` and `packages/teams-catalog/` ship to the app's own agents. Skills for working on this repo are in `.agents/skills/`.
+- Only two nested `AGENTS.md` files are instructions for you: `packages/adapter-utils/src/acpx-engine/` and `packages/paperclip-runner/src/drivers/codex/`. Read them before you change tests there. The others are product content, templates or fixtures.
+- Repo plans go in `doc/plans/` as `YYYY-MM-DD-slug.md`. A plan for a Paperclip issue goes in that issue's `plan` document instead.
 
-## 3. Repo Map
+## 4. Setup
 
-- `server/`: Express REST API and orchestration services
-- `ui/`: React + Vite board UI
-- `packages/db/`: Drizzle schema, migrations, DB clients
-- `packages/shared/`: shared types, constants, validators, API path constants
-- `packages/adapters/`: agent adapter implementations (Claude, Codex, Cursor, etc.)
-- `packages/adapter-utils/`: shared adapter utilities
-- `packages/plugins/`: plugin system packages
-- `packages/skills-catalog/`: app-shipped skills catalog (`@paperclipai/skills-catalog`)
-- `packages/teams-catalog/`: app-shipped teams catalog (`@paperclipai/teams-catalog`)
-- `cli/`: `paperclipai` CLI package (published bin, agent-facing commands)
-- `extension/`: ThreadStack browser extension (Manifest V3, React 18; its own `npm ci` and lockfile, outside the pnpm workspace)
-- `skills/`: Paperclip runtime/operational skills (not part of the app catalog)
-- `doc/`: operational and product docs
-- `doc/plans/`: dated repo plan docs, named `YYYY-MM-DD-slug.md`. A plan for a Paperclip issue goes in the issue's `plan` document instead.
-- `rules/`: scoped repository rules (see section 2)
-
-## 4. Dev Setup
+Use Node 24.11 or newer and pnpm 9.15.4.
 
 ```sh
-node scripts/agent-preflight.mjs   # prepare a new or updated worktree
+node scripts/agent-preflight.mjs   # installs and builds what a new or updated worktree needs
 pnpm dev                           # API and UI at http://localhost:3100
 ```
 
-Leave `DATABASE_URL` unset to use the embedded database. See "Agent worktree
-preflight", "Start Dev", "Quick Health Checks", and "Database in Dev" in
-`doc/DEVELOPING.md`.
+Leave `DATABASE_URL` unset to use the embedded database.
 
-## 5. Core Engineering Rules
+## 5. Core rules
 
-1. **Keep changes company-scoped.**
-   Every domain entity should be scoped to a company and company boundaries must be enforced in routes/services. The few instance-wide exceptions are listed in [`rules/company-scope-exceptions.mdc`](rules/company-scope-exceptions.mdc). Do not add another without adding it to that list.
+1. **Keep changes company-scoped.** Every domain entity belongs to a company, and routes and services enforce that boundary. The few instance-wide exceptions are listed in [`rules/company-scope-exceptions.mdc`](rules/company-scope-exceptions.mdc). Do not add another without adding it to that list.
+2. **Keep contracts synchronized.** A schema or API change updates every affected layer: `packages/db` schema and exports, `packages/shared` types, constants and validators, `server` routes and services, and `ui` API clients and pages.
+3. **Preserve the control-plane invariants:** one assignee per task, atomic issue checkout, approval gates for governed actions, automatic pause at the budget hard stop, and an activity log entry for every mutating action.
+4. **Keep behavior with its owning module.** Provider protocols, payload parsing and feature-specific sequencing belong to the module that owns them. Shared code uses narrow, normalized contracts. Explain any substantive change outside the owning module. See [`rules/module-boundaries.mdc`](rules/module-boundaries.mdc).
 
-2. **Keep contracts synchronized.**
-   If you change schema/API behavior, update all impacted layers:
-   - `packages/db` schema and exports
-   - `packages/shared` types/constants/validators
-   - `server` routes/services
-   - `ui` API clients and pages
+## 6. Database changes
 
-3. **Preserve control-plane invariants.**
-   - Single-assignee task model
-   - Atomic issue checkout semantics
-   - Approval gates for governed actions
-   - Budget hard-stop auto-pause behavior
-   - Activity logging for mutating actions
-
-4. **Keep behavior with its owning module.**
-   Provider protocols, payload parsing, and feature-specific sequencing belong to the module that owns them. Shared code uses narrow, normalized contracts. Explain any substantive change outside the owning module. See [`rules/module-boundaries.mdc`](rules/module-boundaries.mdc).
-
-## 6. Database Changes
-
-Follow "Schema change workflow" in `doc/DATABASE.md`: edit the schema, run
-`pnpm db:generate`, then typecheck.
-
-## 7. Verification Before Hand-off
-
-Run the smallest check that proves the change. The default local and agent path is:
+Follow "Schema change workflow" in `doc/DATABASE.md`: edit the schema, run `pnpm db:generate`, then typecheck. The migration compatibility guard skips itself here and still exits 0, because it looks for `origin/master`. Run it with the right base:
 
 ```sh
-pnpm verify
+cd packages/db && pnpm exec tsx scripts/migration-compatibility.ts --check --base origin/main
 ```
 
-This selects affected Vitest files with the same conservative dependency policy
-as CI. It includes committed, staged, unstaged, and untracked changes against the
-merge base with local `origin/master` (or `master`), and it reuses passing checks
-whose inputs are unchanged. Use `--base <ref>` for another base, `--explain` to
-inspect the selection, and `--no-cache` for fresh execution. See "Incremental
-local verification" in `doc/DEVELOPING.md` for how reuse and invalidation work.
+## 7. Verification
 
-Follow these rules:
+Run the smallest check that proves the change. Start with:
 
-- **Exit 2 means the change needs broader verification.** Run focused checks and
-  let required CI supply that coverage, or explicitly use `pnpm verify --full`
-  for the full local Vitest suite. Do not automatically follow exit 2 with a full
-  local run.
-- **Do not default to repo-wide checks.** Do not run repo-wide typecheck, build,
-  or test on every heartbeat when a narrower check is enough to prove the change.
-  Use the broad checks below only when they resolve an actual remaining gap, such
-  as a local platform fault or explicit full-suite qualification.
-- **Browser suites stay opt-in.** Run `pnpm test:e2e` and
-  `pnpm test:release-smoke` only when your change touches them or when you are
-  explicitly verifying CI/release flows.
-- **CI covers the final revision.** For a PR-ready handoff, run the relevant local
-  checks and require the applicable CI typecheck, build, and test checks to pass
-  for the final tested revision. Record their scope, revision, environment, and
-  result links. Fresh CI can supply broad coverage; do not duplicate a full local
-  run merely to prepare a PR, resume a chat, or repeat unchanged passing
-  verification. A selected local pass does not replace required CI, release
-  qualification, browser acceptance, or a local/platform-specific regression.
-- **Evidence expires.** After edits or a rebase, rerun affected checks and
-  invalidate evidence whose inputs or required coverage changed. Failed or
-  interrupted attempts are never passes.
-- **Report gaps.** If anything cannot be run, explicitly report what was not run
-  and why.
-- **Attach deliverables.** When you work a Paperclip issue and produce a file for
-  the user to inspect, attach it as the `paperclip` skill and
-  `doc/AGENT-ARTIFACTS.md` describe. A local filesystem path is not enough.
+```sh
+pnpm verify --base origin/main                  # affected Vitest files; add --explain to see the selection
+pnpm exec vitest run path/to/file.test.ts       # one test file
+pnpm --filter @paperclipai/server typecheck     # one package
+pnpm --filter @paperclipai/paperclip-runner exec vitest run <name>   # the Runner is outside the root Vitest config
+npm --prefix extension test -- tests/unit/<file>.test.ts             # one extension test file
+pnpm run check:extension                        # extension typecheck, tests and isolated build
+pnpm check:token-gates                          # after UI styling changes
+```
+
+Without `--base`, `pnpm verify` stops with "Cannot resolve a base". "Incremental local verification" in `doc/DEVELOPING.md` explains reuse and invalidation.
+
+- **Exit 2 from `pnpm verify` means the change needs broader coverage.** Close the gap with focused checks, or choose `pnpm verify --full` explicitly. Do not automatically follow exit 2 with a full local run.
+- **Do not default to repo-wide checks.** Use the broad commands below only when they close a real remaining gap, such as a local platform fault or an explicit full-suite qualification. Do not repeat a full run just to prepare a PR, resume a chat, or repeat a pass whose inputs did not change.
+- **A PR-ready handoff needs passing typecheck, build and tests for the final revision.** PR CI does not supply them here (section 1), so run them locally for the packages you changed. Any applicable CI check that does run must pass too. Record the scope, revision, environment and results, with links where they exist.
+- **A selected local pass has limits.** It does not replace release qualification, browser acceptance, or a platform-specific regression check.
+- **Browser suites are opt-in.** Run `pnpm test:e2e` and `pnpm test:release-smoke` only when your change touches them or you are verifying CI or release flows.
+- **Evidence expires.** After edits or a rebase, rerun the affected checks. A failed or interrupted attempt is never a pass.
+- **Report gaps.** Say what you did not run and why.
+- **Attach deliverables.** When you work a Paperclip issue and produce a file for the user to inspect, attach it as the `paperclip` skill and `doc/AGENT-ARTIFACTS.md` describe. A local path is not enough.
 
 Broad local checks:
 
 ```sh
-pnpm -r typecheck
-pnpm test:run
+pnpm -r typecheck    # low memory: node scripts/typecheck-low-memory.mjs
+pnpm test:run        # full suite, same as pnpm test
 pnpm build
 ```
 
-`pnpm test` and `pnpm test:run` run the full suite. If memory is limited, use
-`node scripts/typecheck-low-memory.mjs` instead of `pnpm -r typecheck`. See
-`doc/DEVELOPING.md`.
+For a bug fix, try to prove it red-green: reproduce the error, write a test that fails because of it, fix it, then confirm that the test passes and the original reproduction no longer fails.
 
-### Maps and Storybook
+The maps under `maps/` are optional references, not proof that a journey passed. Routine fixes, polish, refactors and test changes do not need map updates. Before you edit one, read [`maps/README.md`](maps/README.md) and [`rules/feature-map-scope.mdc`](rules/feature-map-scope.mdc), then run `node scripts/check-maps.mjs`. After a story or recipe change, update its annotations and run `node scripts/storybook-catalog.mjs` ([guide](maps/storybook-map/README.md)). Never commit the generated indexes.
 
-The [feature map](maps/feature-map/README.md) and the sibling
-[agent access map](maps/agent-access-map/README.md) are optional references for
-user entry points, agent entry points, permission boundaries, verification
-recipes, and coverage gaps. They record coverage scope, not proof that a live
-journey passed. Routine fixes, polish, refactors, and test changes do not require
-map updates. When you do edit a map, follow
-[the feature-map scope rule](rules/feature-map-scope.mdc) and
-[the map contract](maps/README.md), then run `node scripts/check-maps.mjs`.
+## 8. Routes and UI
 
-After story or recipe changes, update the affected source annotations or recipe
-and run `node scripts/storybook-catalog.mjs`. Indexes are generated and ignored;
-never commit them. See the [Storybook feature catalog](maps/storybook-map/README.md)
-for the full workflow. Structural checks are not production acceptance.
-
-## 8. API and Auth
-
-Every route under `server/src/routes/` that reads or writes company data checks
-company access and actor permissions, logs mutations to the activity log, and
-returns consistent HTTP errors. See [`rules/api-route-expectations.mdc`](rules/api-route-expectations.mdc).
-
-## 9. UI Expectations
-
-- Keep routes and nav aligned with available API surface
-- Use company selection context for company-scoped pages
-- Surface failures clearly; do not silently ignore API errors
+- Every route under `server/src/routes/` that reads or writes company data checks company access and actor permissions, logs mutations to the activity log, and returns consistent HTTP errors. See [`rules/api-route-expectations.mdc`](rules/api-route-expectations.mdc).
 - Follow `DESIGN.md` for every UI design decision, including the token-only rule and form footers.
+- Keep UI routes and navigation aligned with the API that exists, and use the company selection context on company-scoped pages.
+- Show failures clearly. Do not silently ignore API errors.
 
-## 10. Fixing a Bug
+## 9. Pull requests and done
 
-When you are asked to fix a bug, attempt to use test-driven development and prove the fix red-green:
+A change is done when it does what the task asked, keeps the rules in section 5, has the evidence from section 7, and updates docs for any changed behavior or command.
 
-1. Reproduce the error yourself.
-2. Write a test that fails because of the bug.
-3. Write the fix.
-4. Run the test and confirm that it passes.
-5. Verify that the fix worked: repeat the reproduction from step 1 and confirm that the error is gone.
-
-## 11. Pull Requests
-
-Fill in every section of [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), however you create the pull request. Do not write an ad-hoc body. See "PR Requirements" in `CONTRIBUTING.md` for the details and thinking-path examples.
-
-## 12. Definition of Done
-
-A change is done when all are true:
-
-1. Behavior matches what the task asked for and preserves the invariants in section 5
-2. Relevant local verification and required CI typecheck, test, and build checks pass for the final revision, with any acceptance or platform-specific gaps resolved (section 7)
-3. Contracts are synced across db/shared/server/ui
-4. Docs updated when behavior or commands change
-5. PR description follows the [PR template](.github/PULL_REQUEST_TEMPLATE.md) with all sections filled in (including Model Used)
+Fill in every section of [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), including Model Used, however you create the pull request. Do not write an ad-hoc body. See "PR Requirements" in `CONTRIBUTING.md`.
