@@ -1,13 +1,7 @@
 ---
 name: ponytail-task-to-pr
 description: >
-  Turns a task into a GitHub PR, then reviews and fixes it until nothing is
-  left: worktree, branch, code, tests, PR, and up to 10 review rounds, each
-  with a fresh ponytail-review agent that posts inline comments, which get
-  fixed, answered and resolved. Pushes and posts on GitHub, so run it only
-  when the user calls /ponytail-task-to-pr by name, never on your own.
-  Accepts a ticket URL or ID, plain text, or the task discussed in the chat,
-  or a PR link to continue an open PR.
+  Turns a task into a GitHub PR, then reviews and fixes it for up to 10 rounds. Pushes and posts on GitHub, so run it only when the user calls /ponytail-task-to-pr by name, never on your own. Accepts a ticket, plain text, the chat so far, or an open PR link.
 disable-model-invocation: true
 ---
 
