@@ -131,6 +131,7 @@ Follow these rules:
   or test on every heartbeat when a narrower check is enough to prove the change.
   Use the broad checks below only when they resolve an actual remaining gap, such
   as a local platform fault or explicit full-suite qualification.
+- **No macOS runners.** Never use a macOS runner (`macos-*`, or a third-party macOS label) in a GitHub Actions workflow, and never start a workflow that has one. Run Mac and iOS checks locally on a Mac and put the result in the PR.
 - **Browser suites stay opt-in.** Run `pnpm test:e2e` and
   `pnpm test:release-smoke` only when your change touches them or when you are
   explicitly verifying CI/release flows.
