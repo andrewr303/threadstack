@@ -905,7 +905,7 @@ test("release daemon production uses exact-source native hosts and no publisher 
   const workflow = readWorkflow("release-verify.yml");
   const producer = workflow.split("  runner_binaries:\n")[1];
   const targets = workflow.split("  runner_binary_targets:\n")[1].split("  runner_binaries:\n")[0];
-  for (const [target, host] of [["linux-arm64", "ubuntu-24.04-arm"], ["darwin-arm64", "macos-15"], ["darwin-x64", "macos-15-intel"]]) {
+  for (const [target, host] of [["linux-arm64", "ubuntu-24.04-arm"]]) {
     assert.ok(targets.includes(`'${target}': '${host}'`));
   }
   assert.match(producer, /matrix: \$\{\{ fromJSON\(needs.runner_binary_targets.outputs.matrix\) \}\}/);
@@ -1302,10 +1302,11 @@ test("exact-source daemon matrices read inert data and never execute preview run
       const data = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => {
         const index = line.indexOf('='); return [line.slice(0, index), JSON.parse(line.slice(index + 1))];
       }));
-      assert.deepEqual(data.matrix.include.map(row => row.target), targets);
-      assert.deepEqual(data.native_consumers.include.map(row => row.target), targets.filter(target => target !== 'linux-x64'));
+      const hosted = targets.filter(target => !target.startsWith('darwin-')); // no macOS runners
+      assert.deepEqual(data.matrix.include.map(row => row.target), hosted);
+      assert.deepEqual(data.native_consumers.include.map(row => row.target), hosted.filter(target => target !== 'linux-x64'));
       const hosts = { 'linux-x64': targets.length === 4 ? 'ubuntu-24.04' : 'ubuntu-latest',
-        'linux-arm64': 'ubuntu-24.04-arm', 'darwin-arm64': 'macos-15', 'darwin-x64': 'macos-15-intel' };
+        'linux-arm64': 'ubuntu-24.04-arm' };
       for (const row of data.matrix.include) assert.equal(row.host, hosts[row.target], 'Only workflow-owned public hosts may be selected');
     };
     for (const [targets, module, data] of [
