@@ -117,3 +117,19 @@ The maps under `maps/` are optional references, not proof that a journey passed.
 A change is done when it does what the task asked, keeps the rules in section 5, has the evidence from section 7 with any acceptance or platform-specific gap resolved, and updates docs for any changed behavior or command.
 
 Fill in every section of [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), including Model Used, however you create the pull request. Do not write an ad-hoc body. See "PR Requirements" in `CONTRIBUTING.md`.
+
+## 10. Skills
+
+At the start of every task, and again when the task changes, load each skill whose trigger matches before you act. The `ponytail` skills are in `.claude/skills/<name>/SKILL.md`, with the same copies in `.agents/skills/`, next to this repo's workflow skills.
+
+| When | Skill |
+| --- | --- |
+| Any coding task: writing, fixing, refactoring or reviewing code, or choosing a dependency | `ponytail` |
+| Reviewing a diff, branch, commit or PR | `ponytail-review` |
+| Auditing the repo or a folder, or asked what can be deleted | `ponytail-audit` |
+| Listing deferred `shortcut:` comments | `ponytail-debt` |
+| Asked what ponytail saves, or how to use it | `ponytail-gain`, `ponytail-help` |
+
+Run `ponytail-task-to-pr` only when the user calls it by name, because it pushes and posts on GitHub.
+
+For other work, check the skills your tool lists and the rest of these folders, and load the ones that fit. This file and the user's request override any skill, including on reply format, checks, review rounds and PR comments.
