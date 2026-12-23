@@ -41,8 +41,8 @@ logging. Persistence, idempotency, cancellation, concurrency, recovery, and
 ordering often have separate owners even when test names look similar.
 
 Distinguish first-party Telemetry, opt-in OpenTelemetry observability, and the
-local run log by their paths as defined in `AGENTS.md`. A pruning task is not
-permission to remove privacy, endpoint gating, or event-contract coverage.
+local run log by their paths as defined in `rules/data-paths.mdc`. A pruning task
+is not permission to remove privacy, endpoint gating, or event-contract coverage.
 
 ## Environment and delivery
 
