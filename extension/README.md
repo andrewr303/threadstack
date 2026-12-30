@@ -131,6 +131,8 @@ ThreadStack can feed **Still**, a separate sidebar extension, so your AI threads
 - A daily limit (default 150 analyses) caps Claude usage; Settings shows a cost estimate for your library and model.
 - Filling a Table column or asking for columns runs only when you start it, and skips local-only threads and threads in local-only projects, re-checked before every request. It sends titles, gists, summaries, topics and your own values from threads that may leave the browser. These requests are not counted against the daily analysis limit; the fill dialog shows an estimated cost before anything is sent.
 
+To move your library to DayDock, open **Import & Export Library → Export → Export library backup** in a ThreadStack tab. Save the `.tkbackup` file locally. It includes private threads and notes, so keep it private. Site accounts need a fresh sign-in in DayDock.
+
 ## Embeddings
 
 On-device vectors (feature-hashed, 384 dims) are always maintained and need no key. For true semantic search and better auto-filing choose a hosted model in **Settings → Search & embeddings**:

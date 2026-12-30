@@ -11,7 +11,8 @@
 // browser profile anyway), folder handles (they cannot be written to a file) and the queue of
 // pending jobs.
 import { Gunzip, Gzip, strToU8 } from 'fflate';
-import type { Table } from 'dexie';
+import Dexie, { type Table } from 'dexie';
+import { MIGRATION_TABLES, projectMigrationRow } from './backup-migration.js';
 import type { ThreadStackDB } from './db.js';
 
 export const BACKUP_FORMAT = 'threadkeeper-backup-v1';
@@ -55,6 +56,7 @@ const ROWS_PER_LINE = 200;
 /** A line is cut early once it holds about this much text, so no single line grows huge. */
 const LINE_SOFT_CHARS = 512 * 1024;
 const PAGE_ROWS = 500;
+const MIGRATION_MAX_LINE_BYTES = 16 * 1024 * 1024;
 
 export interface BackupMeta {
   format: typeof BACKUP_FORMAT;
@@ -171,6 +173,8 @@ async function* pages(table: Table): AsyncGenerator<unknown[]> {
   }
 }
 
+type BackupInfo = { extensionVersion: string; extensionId: string; now?: () => Date };
+
 /**
  * Write the whole library to `sink` as gzip bytes. Resolves with what the backup holds.
  * `sink` is awaited, so a slow destination holds the reading back instead of filling memory.
@@ -178,15 +182,35 @@ async function* pages(table: Table): AsyncGenerator<unknown[]> {
 export async function writeBackup(
   db: ThreadStackDB,
   sink: (bytes: Uint8Array) => Promise<void> | void,
-  info: { extensionVersion: string; extensionId: string; now?: () => Date }
+  info: BackupInfo,
+  options?: { mode: 'migration'; signal?: AbortSignal }
 ): Promise<BackupMeta> {
+  if (options?.mode === 'migration') {
+    const { signal } = options;
+    signal?.throwIfAborted();
+    return db.transaction('r', [...MIGRATION_TABLES], (tx) => {
+      // Keep the snapshot open across both the async page iterator and slow file writes.
+      const writing = writeBackupRows((name) => tx.table(name), (bytes) => Dexie.ignoreTransaction(() => sink(bytes)), info, { signal });
+      return Dexie.waitFor(writing, Infinity);
+    });
+  }
+  return writeBackupRows((name) => db.table(name), sink, info);
+}
+
+async function writeBackupRows(
+  tableFor: (name: string) => Table,
+  sink: (bytes: Uint8Array) => Promise<void> | void,
+  info: BackupInfo,
+  migration?: { signal?: AbortSignal },
+): Promise<BackupMeta> {
+  // Migration projects exactly one row per stored conversation and message in this snapshot.
   const meta: BackupMeta = {
     format: BACKUP_FORMAT,
     createdAt: (info.now?.() ?? new Date()).toISOString(),
     extensionVersion: info.extensionVersion,
     extensionId: info.extensionId,
-    threads: await db.conversations.count(),
-    messages: await db.messages.count(),
+    threads: await tableFor('conversations').count(),
+    messages: await tableFor('messages').count(),
   };
   let ready: Uint8Array[] = [];
   const gzip = new Gzip({ level: 6 }, (chunk) => {
@@ -195,15 +219,26 @@ export async function writeBackup(
   const flush = async () => {
     const out = ready;
     ready = [];
-    for (const chunk of out) await sink(chunk);
+    for (const chunk of out) {
+      migration?.signal?.throwIfAborted();
+      await sink(chunk);
+    }
   };
-  const line = (text: string, final = false) => gzip.push(strToU8(text + '\n'), final);
+  const line = (text: string, final = false) => {
+    const bytes = strToU8(text + '\n');
+    if (migration && bytes.length - 1 > MIGRATION_MAX_LINE_BYTES) {
+      throw new BackupFormatError('A backup record exceeds the DayDock import size limit.');
+    }
+    gzip.push(bytes, final);
+  };
 
   line(JSON.stringify(meta));
   const counts: Record<string, number> = {};
   for (const name of BACKUP_TABLES) {
-    const table = db.table(name);
     counts[name] = 0;
+    if (migration && !MIGRATION_TABLES.has(name)) continue;
+    migration?.signal?.throwIfAborted();
+    const table = tableFor(name);
     let parts: string[] = [];
     let chars = 0;
     const emit = async () => {
@@ -217,7 +252,8 @@ export async function writeBackup(
     for await (const page of pages(table)) {
       for (const row of page) {
         if (name === 'kv' && KV_NEVER.has(String((row as { key?: unknown }).key))) continue;
-        const text = encodeRow(row);
+        migration?.signal?.throwIfAborted();
+        const text = encodeRow(migration ? projectMigrationRow(name, row) : row);
         parts.push(text);
         chars += text.length;
         if (parts.length >= ROWS_PER_LINE || chars >= LINE_SOFT_CHARS) await emit();
@@ -225,10 +261,75 @@ export async function writeBackup(
     }
     await emit();
   }
+  migration?.signal?.throwIfAborted();
+  if (migration && (counts.conversations !== meta.threads || counts.messages !== meta.messages)) {
+    throw new BackupFormatError('The library changed while exporting the backup.');
+  }
   // The last line proves the file is whole: a backup cut short has no `end`.
   line(JSON.stringify({ end: true, counts }), true);
   await flush();
   return meta;
+}
+
+export type SaveBackupPicker = (options: {
+  suggestedName: string;
+  types: Array<{ description: string; accept: Record<string, string[]> }>;
+}) => Promise<{ createWritable(): Promise<{
+  write(bytes: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
+}> }>;
+
+/** Save through the gesture's local picker and commit only after the encoder finishes. */
+export async function saveMigrationBackup(
+  db: ThreadStackDB,
+  pick: SaveBackupPicker | undefined,
+  info: BackupInfo,
+  signal: AbortSignal,
+  onClosing: () => void,
+): Promise<'saved' | 'cancelled' | 'unavailable'> {
+  if (signal.aborted) return 'cancelled';
+  if (!pick) return 'unavailable';
+  const now = info.now?.() ?? new Date();
+  const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  let handle: Awaited<ReturnType<SaveBackupPicker>>;
+  try {
+    handle = await pick({
+      suggestedName: `library-${stamp}.tkbackup`,
+      types: [{ description: 'ThreadStack library backup', accept: { 'application/gzip': ['.tkbackup'] } }],
+    });
+  } catch (error) {
+    if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return 'cancelled';
+    if (error instanceof DOMException && error.name === 'SecurityError') return 'unavailable';
+    throw error;
+  }
+  if (signal.aborted) return 'cancelled';
+  let writable: Awaited<ReturnType<typeof handle.createWritable>>;
+  try {
+    writable = await handle.createWritable();
+  } catch (error) {
+    if (signal.aborted) return 'cancelled';
+    throw error;
+  }
+  let aborting: Promise<void> | undefined;
+  const abort = () => { aborting ??= writable.abort().catch(() => {}); };
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    signal.throwIfAborted();
+    await writeBackup(db, (bytes) => writable.write(bytes), { ...info, now: () => now }, { mode: 'migration', signal });
+    signal.throwIfAborted();
+    signal.removeEventListener('abort', abort);
+    onClosing();
+    await writable.close();
+    return 'saved';
+  } catch (error) {
+    abort();
+    await aborting;
+    if (signal.aborted) return 'cancelled';
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
 }
 
 // ---- Reading --------------------------------------------------------------------------------
