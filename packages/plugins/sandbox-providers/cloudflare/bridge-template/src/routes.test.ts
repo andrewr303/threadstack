@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@cloudflare/sandbox", () => ({
-  getSandbox: vi.fn(),
-}));
-
 import { handleBridgeRequest } from "./routes.js";
 import { resolveSandbox } from "./sandboxes.js";
 
@@ -34,11 +30,10 @@ describe("bridge routes", () => {
   it("writes lease sentinels through the named-session exec target", async () => {
     const sessionExec = vi.fn().mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
     const sandbox = {
-      getSession: vi.fn().mockResolvedValue({ exec: sessionExec }),
-      createSession: vi.fn(),
+      exec: sessionExec,
       writeFile: vi.fn(),
-      deleteFile: vi.fn(),
-      setKeepAlive: vi.fn().mockResolvedValue(undefined),
+      configureLease: vi.fn().mockResolvedValue(undefined),
+      isRunning: vi.fn().mockResolvedValue(true),
     };
     vi.mocked(resolveSandbox).mockResolvedValue(sandbox as never);
 
@@ -58,32 +53,23 @@ describe("bridge routes", () => {
     // it goes through the same session as the mkdir.
     expect(sandbox.writeFile).not.toHaveBeenCalled();
 
-    // Both calls use a single command string — the SDK's exec API ignores
-    // any `args` or `stdin` option, so the bridge folds them into the
-    // command line itself.
+    expect(sandbox.configureLease).toHaveBeenCalledWith({ keepAlive: false, sleepAfter: "10m" });
     expect(sessionExec).toHaveBeenCalledTimes(2);
-    for (const call of sessionExec.mock.calls) {
-      const [commandArg, optionsArg] = call;
-      expect(typeof commandArg).toBe("string");
-      expect(commandArg).toMatch(/^sh -lc /);
-      expect(optionsArg).toEqual({ cwd: "/", timeout: expect.any(Number) });
-      expect(optionsArg).not.toHaveProperty("args");
-      expect(optionsArg).not.toHaveProperty("stdin");
+    for (const [command] of sessionExec.mock.calls) {
+      expect(command).toMatchObject({ sessionId: "paperclip", cwd: "/", timeoutMs: expect.any(Number) });
     }
-    expect(sessionExec.mock.calls[0]?.[0]).toContain("mkdir");
-    expect(sessionExec.mock.calls[0]?.[0]).toContain("/workspace/paperclip");
-    expect(sessionExec.mock.calls[1]?.[0]).toContain("/workspace/paperclip/.paperclip-lease.json");
+    expect(sessionExec.mock.calls[0]?.[0]).toMatchObject({ command: "mkdir", args: ["-p", "/workspace/paperclip"] });
+    expect(sessionExec.mock.calls[1]?.[0].args[1]).toContain("/workspace/paperclip/.paperclip-lease.json");
   });
 
   it("checks lease sentinels through the named-session exec target on resume", async () => {
     const sessionExec = vi.fn().mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
     const sandbox = {
-      getSession: vi.fn().mockResolvedValue({ exec: sessionExec }),
-      createSession: vi.fn(),
+      exec: sessionExec,
       readFile: vi.fn(),
       writeFile: vi.fn(),
-      deleteFile: vi.fn(),
-      setKeepAlive: vi.fn().mockResolvedValue(undefined),
+      configureLease: vi.fn().mockResolvedValue(undefined),
+      isRunning: vi.fn().mockResolvedValue(true),
     };
     vi.mocked(resolveSandbox).mockResolvedValue(sandbox as never);
 
@@ -99,26 +85,40 @@ describe("bridge routes", () => {
 
     expect(response.status).toBe(200);
     expect(sandbox.readFile).not.toHaveBeenCalled();
-    const [commandArg, optionsArg] = sessionExec.mock.calls[0] ?? [];
-    expect(typeof commandArg).toBe("string");
-    expect(commandArg).toMatch(/^sh -lc /);
-    expect(commandArg).toContain("test -s");
-    expect(commandArg).toContain("/workspace/paperclip/.paperclip-lease.json");
-    expect(optionsArg).toEqual({ cwd: "/", timeout: expect.any(Number) });
-    expect(optionsArg).not.toHaveProperty("args");
+    expect(sessionExec.mock.calls[0]?.[0]).toMatchObject({
+      command: "sh", cwd: "/", sessionId: "paperclip", timeoutMs: expect.any(Number),
+    });
+    expect(sessionExec.mock.calls[0]?.[0].args[1]).toContain("test -s");
+    expect(sessionExec.mock.calls[0]?.[0].args[1]).toContain("/workspace/paperclip/.paperclip-lease.json");
+    expect(sandbox.configureLease).toHaveBeenCalledWith({ keepAlive: false, sleepAfter: "10m" }, true);
+  });
+
+  it("returns a conflict for a lost container without starting another one", async () => {
+    const sandbox = {
+      isRunning: vi.fn().mockResolvedValue(false),
+      configureLease: vi.fn(),
+      exec: vi.fn(),
+    };
+    vi.mocked(resolveSandbox).mockResolvedValue(sandbox as never);
+    const response = await handleBridgeRequest(
+      bridgeRequest("/api/paperclip-sandbox/v1/leases/resume", { providerLeaseId: "stale" }),
+      { BRIDGE_AUTH_TOKEN: "secret-token", Sandbox: {} as never },
+    );
+    expect(response.status).toBe(409);
+    expect(sandbox.configureLease).not.toHaveBeenCalled();
+    expect(sandbox.exec).not.toHaveBeenCalled();
   });
 
   it("streams exec stdout and completion metadata when requested", async () => {
-    const sessionExec = vi.fn().mockImplementation(async (_command, options) => {
+    const sessionExec = vi.fn().mockImplementation(async (options) => {
       await options?.onOutput?.("stdout", "hello\n");
       return { exitCode: 0, stdout: "hello\n", stderr: "" };
     });
     const sandbox = {
-      getSession: vi.fn().mockResolvedValue({ exec: sessionExec }),
-      createSession: vi.fn(),
+      exec: sessionExec,
       writeFile: vi.fn(),
-      deleteFile: vi.fn(),
-      setKeepAlive: vi.fn().mockResolvedValue(undefined),
+      configureLease: vi.fn().mockResolvedValue(undefined),
+      isRunning: vi.fn().mockResolvedValue(true),
     };
     vi.mocked(resolveSandbox).mockResolvedValue(sandbox as never);
 

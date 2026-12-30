@@ -1,154 +1,97 @@
 import { describe, expect, it, vi } from "vitest";
+import { buildLoginShellScript, executeInContainer, executeInSandbox } from "./exec.js";
 
-vi.mock("@cloudflare/sandbox", () => ({
-  getSandbox: vi.fn(),
-}));
+function stream(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+}
 
-import { buildLoginShellScript, executeInSandbox } from "./exec.js";
+function fixture(exitCode = 0) {
+  const bytes = new TextEncoder().encode("hello 🌎\n");
+  const exec = vi.fn().mockResolvedValue({
+    stdout: stream(bytes.slice(0, 7), bytes.slice(7)),
+    stderr: stream(new TextEncoder().encode("warning\n")),
+    exitCode: Promise.resolve(exitCode),
+  });
+  const files = { writeFile: vi.fn().mockResolvedValue(undefined), remove: vi.fn().mockResolvedValue(undefined) };
+  return { container: { exec }, files };
+}
 
 describe("bridge exec", () => {
-  it("invokes target.exec with a single shell command string and no args option", async () => {
-    const exec = vi.fn().mockResolvedValue({
-      exitCode: 0,
-      stdout: "claude 1.0.0\n",
-      stderr: "",
-    });
-    const sandbox = {
-      getSession: vi.fn().mockResolvedValue({ exec }),
-      writeFile: vi.fn(),
-      deleteFile: vi.fn(),
-    } as const;
-
-    await executeInSandbox({
-      sandbox: sandbox as never,
+  it("runs a quoted login shell with a process-group timeout and explicit cwd", async () => {
+    const { container, files } = fixture();
+    await executeInContainer(container, files, {
       command: "claude",
-      args: ["--version"],
+      args: ["--version", "a'b"],
       cwd: "/workspace/paperclip",
       env: { PAPERCLIP_TEST_FLAG: "1" },
-      sessionStrategy: "named",
-      sessionId: "paperclip",
       timeoutMs: 12_345,
     });
-
-    expect(exec).toHaveBeenCalledTimes(1);
-    const [commandArg, optionsArg] = exec.mock.calls[0] ?? [];
-    expect(typeof commandArg).toBe("string");
-    expect(commandArg).toMatch(/^sh -lc /);
-    expect(optionsArg).toEqual({ cwd: "/", timeout: 12_345 });
-    expect(optionsArg).not.toHaveProperty("args");
-    expect(optionsArg).not.toHaveProperty("stdin");
-    expect(commandArg).toContain('. /etc/profile');
-    // The wrapper sources no `nvm.sh`; the sandbox image supplies node on PATH.
-    expect(commandArg).not.toContain("nvm.sh");
-    expect(commandArg).not.toContain("NVM_DIR");
-    expect(commandArg).toContain("cd ");
-    expect(commandArg).toContain("/workspace/paperclip");
-    expect(commandArg).toContain("PAPERCLIP_TEST_FLAG");
-    expect(commandArg).toContain("claude");
-    expect(commandArg).toContain("--version");
+    expect(container.exec).toHaveBeenCalledTimes(1);
+    const [argv, options] = container.exec.mock.calls[0];
+    expect(argv.slice(0, 5)).toEqual(["timeout", "--kill-after=5", "12.345s", "sh", "-lc"]);
+    expect(options).toEqual({ cwd: "/", stdout: "pipe", stderr: "pipe" });
+    const script = argv[5];
+    expect(script).toContain(". /etc/profile");
+    expect(script).not.toContain("nvm.sh");
+    expect(script).not.toContain("NVM_DIR");
+    expect(script).toContain("cd '/workspace/paperclip'");
+    expect(script).toContain("PAPERCLIP_TEST_FLAG='1'");
+    expect(script).toContain("'claude' '--version' 'a'\"'\"'b'");
+    expect(script).not.toContain("<");
+    expect(files.writeFile).not.toHaveBeenCalled();
+    expect(files.remove).not.toHaveBeenCalled();
   });
 
-  it("requests streaming callbacks when bridge output forwarding is enabled", async () => {
-    const exec = vi.fn().mockImplementation(async (_command, options) => {
-      await options?.onOutput?.("stdout", "hello\n");
-      return {
-        exitCode: 0,
-        stdout: "hello\n",
-        stderr: "",
-      };
-    });
-    const sandbox = {
-      getSession: vi.fn().mockResolvedValue({ exec }),
-      writeFile: vi.fn(),
-      deleteFile: vi.fn(),
-    } as const;
+  it("streams both channels without corrupting split UTF-8 characters", async () => {
+    const { container, files } = fixture();
     const onOutput = vi.fn();
-
-    await executeInSandbox({
-      sandbox: sandbox as never,
-      command: "echo",
-      args: ["hello"],
-      sessionStrategy: "named",
-      sessionId: "paperclip",
-      timeoutMs: 5_000,
-      onOutput,
+    const result = await executeInContainer(container, files, {
+      command: "echo", args: ["hello"], timeoutMs: 5_000, onOutput,
     });
-
-    expect(exec).toHaveBeenCalledTimes(1);
-    expect(exec.mock.calls[0]?.[1]).toMatchObject({
-      cwd: "/",
-      timeout: 5_000,
-      stream: true,
-      onOutput: expect.any(Function),
-    });
-    expect(onOutput).toHaveBeenCalledWith("stdout", "hello\n");
+    expect(result.stdout).toBe("hello 🌎\n");
+    expect(result.stderr).toBe("warning\n");
+    expect(onOutput.mock.calls.filter(([kind]) => kind === "stdout").map(([, text]) => text).join("")).toBe(result.stdout);
+    expect(onOutput).toHaveBeenCalledWith("stderr", result.stderr);
   });
 
-  it("stages stdin through a sandbox temp file and redirects from it", async () => {
-    const exec = vi.fn().mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    const writeFile = vi.fn().mockResolvedValue(undefined);
-    const deleteFile = vi.fn().mockResolvedValue(undefined);
-    // sessionStrategy: "default" routes through the sandbox itself (no
-    // getSession wrapper), so exec must live directly on the sandbox.
-    const sandbox = {
-      exec,
-      getSession: vi.fn(),
-      writeFile,
-      deleteFile,
-    } as const;
-
-    await executeInSandbox({
-      sandbox: sandbox as never,
-      command: "cat",
-      args: [],
-      sessionStrategy: "default",
-      timeoutMs: 5_000,
-      stdin: "payload-bytes",
-    });
-
-    expect(writeFile).toHaveBeenCalledTimes(1);
-    const [stdinPath, stdinPayload] = writeFile.mock.calls[0] ?? [];
-    expect(typeof stdinPath).toBe("string");
+  it("stages stdin through Files and cleans it up even if exec fails", async () => {
+    const { container, files } = fixture();
+    container.exec.mockRejectedValue(new Error("launch failed"));
+    await expect(executeInContainer(container, files, {
+      command: "cat", args: [], timeoutMs: 5_000, stdin: "payload-bytes",
+    })).rejects.toThrow("launch failed");
+    const [stdinPath, stdinPayload] = files.writeFile.mock.calls[0];
     expect(stdinPath).toMatch(/^\/tmp\/\.paperclip-bridge-stdin-/);
     expect(stdinPayload).toBe("payload-bytes");
-
-    const commandArg = exec.mock.calls[0]?.[0];
-    expect(commandArg).toContain(stdinPath);
-    expect(commandArg).toMatch(/<\s*['"]/);
-
-    expect(deleteFile).toHaveBeenCalledWith(stdinPath);
+    expect(container.exec.mock.calls[0][0][5]).toContain(`< '${stdinPath}'`);
+    expect(files.remove).toHaveBeenCalledWith(stdinPath, { force: true });
   });
 
-  it("does not write a stdin file or redirect when stdin is empty", async () => {
-    const exec = vi.fn().mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    const writeFile = vi.fn();
-    const deleteFile = vi.fn();
-    const sandbox = {
-      getSession: vi.fn().mockResolvedValue({ exec }),
-      writeFile,
-      deleteFile,
-    } as const;
-
-    await executeInSandbox({
-      sandbox: sandbox as never,
-      command: "pwd",
-      sessionStrategy: "named",
-      sessionId: "paperclip",
-      timeoutMs: 5_000,
-      stdin: null,
+  it("preserves a command's own immediate exit 124", async () => {
+    const { container, files } = fixture(124);
+    const result = await executeInContainer(container, files, {
+      command: "false", args: [], timeoutMs: 5_000,
     });
+    expect(result).toMatchObject({ exitCode: 124, timedOut: false });
+  });
 
-    expect(writeFile).not.toHaveBeenCalled();
-    expect(deleteFile).not.toHaveBeenCalled();
-    const commandArg = exec.mock.calls[0]?.[0];
-    expect(commandArg).not.toContain("<");
+  it("uses the default named queue only for named sessions", async () => {
+    const exec = vi.fn();
+    const sandbox = { exec } as never;
+    await executeInSandbox({ sandbox, command: "pwd", sessionStrategy: "named" });
+    await executeInSandbox({ sandbox, command: "pwd", sessionStrategy: "default", sessionId: "ignored" });
+    expect(exec.mock.calls[0][0].sessionId).toBe("paperclip");
+    expect(exec.mock.calls[1][0].sessionId).toBeUndefined();
   });
 
   it("rejects invalid environment variable keys in the login-shell wrapper", () => {
     expect(() => buildLoginShellScript({
-      command: "pwd",
-      args: [],
-      env: { "bad-key": "1" },
+      command: "pwd", args: [], env: { "bad-key": "1" },
     })).toThrow("Invalid sandbox environment variable key: bad-key");
   });
 });

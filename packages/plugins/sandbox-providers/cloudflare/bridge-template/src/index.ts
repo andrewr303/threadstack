@@ -1,8 +1,7 @@
-import { Sandbox } from "@cloudflare/sandbox";
-import { handleBridgeRequest, } from "./routes.js";
+import { handleBridgeRequest } from "./routes.js";
 import type { BridgeEnv } from "./sandboxes.js";
 
-export { Sandbox };
+export { Sandbox } from "./sandbox.js";
 
 export default {
   async fetch(request: Request, env: BridgeEnv): Promise<Response> {
