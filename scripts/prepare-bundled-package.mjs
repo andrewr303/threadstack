@@ -47,6 +47,14 @@ export function createBundledInstallManifest(publishManifest, bundledDependencie
     if (Object.keys(installManifest[section]).length === 0) delete installManifest[section];
   }
 
+  // discord.js 14 still consumes the patched v1 gateway. Keep that pin
+  // local to the staging install so the server can also bundle v2.
+  if (bundledDependencyNames.has("@chat-adapter/discord") && bundledDependencyNames.has("@discordjs/ws")) {
+    installManifest.overrides = {
+      ...installManifest.overrides,
+      "discord.js@14": { "@discordjs/ws": "1.2.3" },
+    };
+  }
   return installManifest;
 }
 
@@ -293,6 +301,24 @@ function patchedDependencyPackageName(specifier) {
   return versionSeparator > packageNameEnd ? specifier.slice(0, versionSeparator) : specifier;
 }
 
+// Follow npm's lookup order for the gateway used by the adapter, including
+// hoisted discord.js installs. Never patch a copy outside the staging tree.
+function bundledDiscordGatewayDirectory(destinationDir) {
+  const root = resolve(realpathSync(destinationDir), "node_modules");
+  let issuer = resolve(root, "@chat-adapter/discord/package.json");
+  if (realpathSync(issuer) !== issuer) throw new Error("Linked bundled Discord adapter");
+  for (const name of ["discord.js", "@discordjs/ws"]) {
+    const manifest = createRequire(issuer).resolve.paths(name)
+      .map(directory => resolve(directory, name, "package.json"))
+      .find(candidate => inside(root, candidate) && lstatExists(candidate));
+    if (!manifest || realpathSync(manifest) !== manifest) {
+      throw new Error(`Missing or linked bundled Discord dependency: ${name}`);
+    }
+    issuer = manifest;
+  }
+  return dirname(issuer);
+}
+
 export function selectBundledDependencyPatches(
   destinationDir,
   bundledDependencies,
@@ -311,10 +337,11 @@ export function selectBundledDependencyPatches(
     const packagePatches = patchesByPackageName.get(packageName);
     if (!packagePatches) continue;
 
+    const packageDir = packageName === "@discordjs/ws" && bundledDependencies.includes("@chat-adapter/discord")
+      ? bundledDiscordGatewayDirectory(destinationDir)
+      : undefined;
     const installedManifestPath = resolve(
-      destinationDir,
-      "node_modules",
-      packageName,
+      packageDir ?? resolve(destinationDir, "node_modules", packageName),
       "package.json",
     );
     let installedManifest;
@@ -348,7 +375,10 @@ export function selectBundledDependencyPatches(
     if (typeof patchPath !== "string" || patchPath.length === 0) {
       throw new Error(`Patch path for ${installedSpecifier} must be a non-empty string`);
     }
-    selectedPatches.push({ packageName, specifier: installedSpecifier, patchPath });
+    selectedPatches.push({
+      packageName, specifier: installedSpecifier, patchPath,
+      ...(packageDir && { packageDir }),
+    });
   }
 
   return selectedPatches;
@@ -358,14 +388,14 @@ export function applyBundledDependencyPatches(destinationDir, bundledDependencie
   const rootPackage = JSON.parse(readFileSync(resolve(sourceRoot, "package.json"), "utf8"));
   const patchedDependencies = rootPackage.pnpm?.patchedDependencies ?? {};
 
-  for (const { packageName, patchPath } of selectBundledDependencyPatches(
+  for (const { packageName, patchPath, packageDir } of selectBundledDependencyPatches(
     destinationDir,
     bundledDependencies,
     patchedDependencies,
   )) {
     execFileSync(
       "patch",
-      ["-p1", "--forward", "-d", resolve(destinationDir, "node_modules", packageName)],
+      ["-p1", "--forward", "-d", packageDir ?? resolve(destinationDir, "node_modules", packageName)],
       {
         input: readFileSync(resolve(sourceRoot, patchPath)),
         stdio: ["pipe", "inherit", "inherit"],

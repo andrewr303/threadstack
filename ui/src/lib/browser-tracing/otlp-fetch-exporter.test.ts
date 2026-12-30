@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-web";
+import { TracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import { KEEPALIVE_BODY_LIMIT_BYTES, OtlpFetchExporter } from "./otlp-fetch-exporter";
 
 function finishedSpan() {
   const memory = new InMemorySpanExporter();
-  const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(memory)] });
+  const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: memory })] });
   provider.getTracer("t").startSpan("page.load", { attributes: { "paperclip.page.route": "/:companyPrefix/issues" } }).end();
   return memory.getFinishedSpans();
 }
@@ -42,7 +42,7 @@ describe("OtlpFetchExporter", () => {
 
   it("splits an oversized hidden-tab batch under the keepalive limit and keeps page.load", async () => {
     const memory = new InMemorySpanExporter();
-    const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(memory)] });
+    const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: memory })] });
     const tracer = provider.getTracer("t");
     for (let i = 0; i < 600; i++) tracer.startSpan("GET", { attributes: { "paperclip.api.area": `issues-${"x".repeat(200)}` } }).end();
     tracer.startSpan("page.load", { attributes: { "paperclip.page.route": "/:companyPrefix/issues/:issueId" } }).end();

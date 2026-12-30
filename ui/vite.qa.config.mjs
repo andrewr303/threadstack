@@ -42,9 +42,9 @@ const galleryMockPlugin = {
 export default defineConfig({
   plugins: [galleryMockPlugin, react(), tailwindcss()],
   resolve: {
+    dedupe: ["lexical"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
-      lexical: path.resolve(__dirname, "./node_modules/lexical/Lexical.mjs"),
     },
   },
   server: {

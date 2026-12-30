@@ -6,7 +6,7 @@
 //
 // Part of the lazily loaded tracing chunk; the main bundle never imports it.
 
-import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-web";
+import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace";
 import { resourceFromAttributes, type Resource } from "@opentelemetry/resources";
 import type { Attributes } from "@opentelemetry/api";
 

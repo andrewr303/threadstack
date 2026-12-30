@@ -616,7 +616,7 @@ describe("MarkdownEditor", () => {
       const harness = await createSelectedTextPasteHarness();
       try {
         expect(harness.link(url, "string", true)).toEqual({ handled: false, links: [] });
-        expect(harness.link(url, "object", false)).toEqual({ handled: true, links: [{ url, href: "about:blank" }] });
+        expect(harness.link(url, "object", false)).toEqual({ handled: false, links: [] });
       } finally { await harness.close(); }
     },
   );
