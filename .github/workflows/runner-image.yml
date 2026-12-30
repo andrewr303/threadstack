@@ -97,7 +97,7 @@ jobs:
 
       # No dependency cache: the Actions cache must not reach a published image.
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           package-manager-cache: false
@@ -252,7 +252,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           package-manager-cache: false
@@ -271,7 +271,7 @@ jobs:
 
       - name: Download the resolved lockfile
         if: github.event_name != 'push'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: runner-image-lockfile
           path: ${{ runner.temp }}/runner-image-lockfile
@@ -480,7 +480,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           package-manager-cache: false
@@ -497,14 +497,14 @@ jobs:
 
       - name: Download the verified amd64 images
         if: steps.early.outputs.exists != 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: runner-image-amd64
           path: ${{ runner.temp }}/runner-image/amd64
 
       - name: Download the verified arm64 images
         if: steps.early.outputs.exists != 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: runner-image-arm64
           path: ${{ runner.temp }}/runner-image/arm64
