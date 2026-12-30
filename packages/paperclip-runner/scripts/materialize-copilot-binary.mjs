@@ -27,7 +27,8 @@ export function resolveCopilotDistribution(platform = process.platform, architec
 export function materializePinnedCopilotBinary(options = {}) {
   const distribution = resolveCopilotDistribution(options.platform, options.architecture);
   const require = createRequire(import.meta.url);
-  const packageRoot = realpathSync(options.packageRoot ?? resolve(require.resolve(`${distribution.packageName}/package.json`), ".."));
+  // Native packages export the executable. Resolve it without loading it.
+  const packageRoot = realpathSync(options.packageRoot ?? dirname(require.resolve(distribution.packageName)));
   const manifest = readPinnedFile(join(packageRoot, "package.json"), 256 * 1024);
   const metadata = JSON.parse(manifest.toString("utf8"));
   if (metadata.name !== distribution.packageName || metadata.version !== COPILOT_VERSION) {

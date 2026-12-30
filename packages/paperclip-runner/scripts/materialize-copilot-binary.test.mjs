@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import { COPILOT_DISTRIBUTIONS, materializePinnedCopilotBinary, resolveCopilotDistribution, writeCopilotMaterialization } from "./materialize-copilot-binary.mjs";
+import { COPILOT_DISTRIBUTIONS, COPILOT_VERSION, materializePinnedCopilotBinary, resolveCopilotDistribution, writeCopilotMaterialization } from "./materialize-copilot-binary.mjs";
 const directories = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true }))); });
 async function fixture(version = "1.0.88") {
@@ -14,6 +14,15 @@ async function fixture(version = "1.0.88") {
   await writeFile(join(root, "copilot"), "#!/bin/sh\nexit 98\n", { mode: 0o755 });
   return fs.realpathSync(root);
 }
+test("Runner and server install only the qualified Copilot distributions", async () => {
+  for (const path of ["../package.json", "../../../server/package.json"]) {
+    const manifest = JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
+    for (const { packageName } of Object.values(COPILOT_DISTRIBUTIONS)) {
+      assert.equal(manifest.optionalDependencies[packageName], COPILOT_VERSION, path + " " + packageName);
+    }
+  }
+});
+
 test("pins every requested platform and rejects unqualified platforms", () => {
   assert.deepEqual(Object.keys(COPILOT_DISTRIBUTIONS), ["darwin-arm64", "darwin-x64", "linux-x64"]);
   for (const [key, value] of Object.entries(COPILOT_DISTRIBUTIONS)) {

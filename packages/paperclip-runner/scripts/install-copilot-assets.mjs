@@ -1,6 +1,5 @@
 import { access, lstat, mkdir, readFile, realpath, rmdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { COPILOT_DISTRIBUTIONS, materializePinnedCopilotBinary } from "./materialize-copilot-binary.mjs";
 
@@ -59,10 +58,7 @@ export async function installCopilotAssets() {
     }
     const ownedDirectory = await lstat(destination, { bigint: true });
     try {
-      // Official native packages export their executable, not package.json.
-      // Resolve that path without loading or executing the native module.
-      const nativePackageRoot = dirname(createRequire(import.meta.url).resolve(COPILOT_DISTRIBUTIONS[target].packageName));
-      const materialized = materializePinnedCopilotBinary({ packageRoot: nativePackageRoot, platform, architecture, targetDirectory: destination });
+      const materialized = materializePinnedCopilotBinary({ platform, architecture, targetDirectory: destination });
       if (materialized.closureSha256 !== COPILOT_CLOSURE_SHA256[target]) {
         throw new Error("Copilot installation differs from the runtime closure pin");
       }

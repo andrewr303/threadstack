@@ -547,8 +547,8 @@ importers:
         specifier: 1.0.88
         version: 1.0.88
       '@github/copilot-linux-x64':
-        specifier: 1.0.114
-        version: 1.0.114
+        specifier: 1.0.88
+        version: 1.0.88
     devDependencies:
       '@paperclipai/paperclip-eval-kernel':
         specifier: workspace:*
@@ -1184,8 +1184,8 @@ importers:
         specifier: 1.0.88
         version: 1.0.88
       '@github/copilot-linux-x64':
-        specifier: 1.0.114
-        version: 1.0.114
+        specifier: 1.0.88
+        version: 1.0.88
     devDependencies:
       '@opentelemetry/context-async-hooks':
         specifier: 3.2.0
@@ -2828,8 +2828,8 @@ packages:
     os: [darwin]
     hasBin: true
 
-  '@github/copilot-linux-x64@1.0.114':
-    resolution: {integrity: sha512-gHnINm9ffFqz+G19cQUqRe3lsTAQO3Tbdj7r7Bx1ktZvC5X6iXd/nfo1DRTj9magb52aGRiuwB3yvD1lkW68xQ==}
+  '@github/copilot-linux-x64@1.0.88':
+    resolution: {integrity: sha512-wNigl8rqixvtYoRtygNf1NQIXx77MWC6XyqoV7fcfvSwWI3GJCltnczaNLbC611K9Hex39KyiUR5ZmGhQ+LzLw==}
     cpu: [x64]
     os: [linux]
     hasBin: true
@@ -10990,7 +10990,7 @@ snapshots:
   '@github/copilot-darwin-x64@1.0.88':
     optional: true
 
-  '@github/copilot-linux-x64@1.0.114':
+  '@github/copilot-linux-x64@1.0.88':
     optional: true
 
   '@grpc/grpc-js@1.14.7':
