@@ -69,6 +69,42 @@ cd packages/db && pnpm exec tsx scripts/migration-compatibility.ts --check --bas
 ```
 
 ## 7. Verification
+This selects affected Vitest files with the same conservative dependency policy
+as CI. It includes committed, staged, unstaged, and untracked changes against the
+merge base with local `origin/master` (or `master`), and it reuses passing checks
+whose inputs are unchanged. Use `--base <ref>` for another base, `--explain` to
+inspect the selection, and `--no-cache` for fresh execution. See "Incremental
+local verification" in `doc/DEVELOPING.md` for how reuse and invalidation work.
+
+Follow these rules:
+
+- **Exit 2 means the change needs broader verification.** Run focused checks and
+  let required CI supply that coverage, or explicitly use `pnpm verify --full`
+  for the full local Vitest suite. Do not automatically follow exit 2 with a full
+  local run.
+- **Do not default to repo-wide checks.** Do not run repo-wide typecheck, build,
+  or test on every heartbeat when a narrower check is enough to prove the change.
+  Use the broad checks below only when they resolve an actual remaining gap, such
+  as a local platform fault or explicit full-suite qualification.
+- **No macOS runners.** Never use a macOS runner (`macos-*`, or a third-party macOS label) in a GitHub Actions workflow, and never start a workflow that has one. Run Mac and iOS checks locally on a Mac and put the result in the PR. Release daemons for darwin are therefore not built in CI, so the full four-platform Runner release cannot be assembled there.
+- **Browser suites stay opt-in.** Run `pnpm test:e2e` and
+  `pnpm test:release-smoke` only when your change touches them or when you are
+  explicitly verifying CI/release flows.
+- **CI covers the final revision.** For a PR-ready handoff, run the relevant local
+  checks and require the applicable CI typecheck, build, and test checks to pass
+  for the final tested revision. Record their scope, revision, environment, and
+  result links. Fresh CI can supply broad coverage; do not duplicate a full local
+  run merely to prepare a PR, resume a chat, or repeat unchanged passing
+  verification. A selected local pass does not replace required CI, release
+  qualification, browser acceptance, or a local/platform-specific regression.
+- **Evidence expires.** After edits or a rebase, rerun affected checks and
+  invalidate evidence whose inputs or required coverage changed. Failed or
+  interrupted attempts are never passes.
+- **Report gaps.** If anything cannot be run, explicitly report what was not run
+  and why.
+- **Attach deliverables.** When you work a Paperclip issue and produce a file for
+  the user to inspect, attach it as the `paperclip` skill and
+  `doc/AGENT-ARTIFACTS.md` describe. A local filesystem path is not enough.
 
 Run the smallest check that proves the change. Start with:
 

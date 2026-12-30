@@ -623,8 +623,9 @@ jobs:
           const matches = expected => JSON.stringify([...declared].sort()) === JSON.stringify([...expected].sort());
           assert.ok(matches(historical) || matches(current), 'Unknown exact-source daemon platform contract');
           const targets = matches(current) ? current : historical;
-          const hosts = { 'linux-x64': targets.length === current.length ? 'ubuntu-24.04' : 'ubuntu-latest', 'linux-arm64': 'ubuntu-24.04-arm', 'darwin-arm64': 'macos-15', 'darwin-x64': 'macos-15-intel' };
-          const include = targets.map(target => ({ target, host: hosts[target] }));
+          const hosts = { 'linux-x64': targets.length === current.length ? 'ubuntu-24.04' : 'ubuntu-latest', 'linux-arm64': 'ubuntu-24.04-arm' };
+          // No macOS runners (AGENTS.md): darwin daemons are built on a Mac.
+          const include = targets.filter(target => hosts[target]).map(target => ({ target, host: hosts[target] }));
           appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\nnative_consumers=${JSON.stringify({ include: include.filter(row => row.target !== 'linux-x64') })}\n`);
           NODE
 
