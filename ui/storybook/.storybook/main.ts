@@ -44,11 +44,10 @@ const config: StorybookConfig = {
         // a third-party package — `motion`'s useReducedMotion, in the agent
         // capsule — then gets a second copy and fails with "Invalid hook call".
         // The app's own dev server hoists one React and never hit this.
-        dedupe: ["react", "react-dom"],
+        dedupe: ["react", "react-dom", "lexical"],
         alias: {
           "@/lib/agent-avatar-url": path.resolve(storybookConfigDir, "../fixtures/agent-avatar-url.ts"),
           "@": path.resolve(storybookConfigDir, "../../src"),
-          lexical: path.resolve(storybookConfigDir, "../../node_modules/lexical/dist/Lexical.mjs"),
           // Vite's bundled `node:crypto` polyfill omits `createHash`, which
           // `@paperclipai/shared/external-objects.ts` imports server-side. Use
           // a no-op browser shim so the import resolves; the canonicalizer

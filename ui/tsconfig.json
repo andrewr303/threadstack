@@ -12,8 +12,7 @@
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/*"],
-      "lexical": ["./node_modules/lexical/index.d.ts"]
+      "@/*": ["./src/*"]
     }
   },
   "include": ["src", "storybook", "vitest.setup.ts"]

@@ -1,16 +1,16 @@
-import type { Sandbox as CloudflareSandbox } from "@cloudflare/sandbox";
-import { getSandbox } from "@cloudflare/sandbox";
+import type { Sandbox } from "./sandbox.js";
 import { buildLeaseSandboxId, buildSentinelPath, isTimeoutError } from "./helpers.js";
 
 export interface BridgeEnv {
-  Sandbox: DurableObjectNamespace<CloudflareSandbox>;
+  Sandbox: DurableObjectNamespace<Sandbox>;
   BRIDGE_AUTH_TOKEN?: string;
 }
+
+export type CloudflareSandbox = DurableObjectStub<Sandbox>;
 
 export interface BridgeLeaseConfig {
   keepAlive: boolean;
   sleepAfter: string;
-  normalizeId: boolean;
 }
 
 export const DEFAULT_REMOTE_CWD = "/workspace/paperclip";
@@ -31,27 +31,9 @@ export function toErrorResponse(status: number, error: string, message: string, 
   return toJsonResponse({ error, message, details }, status);
 }
 
-export async function resolveSandbox(
-  env: BridgeEnv,
-  sandboxId: string,
-  config: BridgeLeaseConfig,
-): Promise<CloudflareSandbox> {
-  // Pure handle resolution: the constructor accepts keepAlive/sleepAfter so the
-  // sandbox is created with the right defaults on first use, but we no longer
-  // call `setKeepAlive` here. That side effect now lives in
-  // `applySandboxKeepAlive` and is invoked only from lease-management routes,
-  // so exec calls don't accidentally overwrite the lease's keepAlive policy.
-  return getSandbox(env.Sandbox, sandboxId, {
-    keepAlive: config.keepAlive,
-    sleepAfter: config.sleepAfter,
-  });
-}
-
-export async function applySandboxKeepAlive(
-  sandbox: CloudflareSandbox,
-  keepAlive: boolean,
-): Promise<void> {
-  await sandbox.setKeepAlive(keepAlive);
+// Looking up a handle must neither start a container nor change its lease.
+export async function resolveSandbox(env: BridgeEnv, sandboxId: string): Promise<CloudflareSandbox> {
+  return env.Sandbox.getByName(sandboxId);
 }
 
 export { buildLeaseSandboxId, buildSentinelPath, isTimeoutError };

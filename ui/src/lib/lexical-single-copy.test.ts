@@ -79,6 +79,17 @@ describe("lexical single copy", () => {
     expect(requireFromMdxEditor.resolve("lexical")).toBe(requireFromUi.resolve("lexical"));
   });
 
+  // The app handles paste inside MDXEditor's editor. A separate copy of the
+  // clipboard or rich-text package can bring its own Lexical instance even
+  // when both direct imports of lexical resolve to the same file.
+  it.each(["@lexical/clipboard", "@lexical/rich-text"])(
+    "shares %s with the editor on the core version",
+    (name) => {
+      expect(requireFromUi.resolve(name)).toBe(requireFromMdxEditor.resolve(name));
+      expect(versionOf(name, requireFromUi)).toBe(versionOf("lexical", requireFromUi));
+    },
+  );
+
   it("keeps the app's lexical packages on the editor's version line", () => {
     const core = versionOf("lexical", requireFromUi);
     // @lexical/link carries the mention-aware LinkNode the app subclasses, so

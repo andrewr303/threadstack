@@ -64,12 +64,16 @@ describe("getMentionAwareLinkNodeInit", () => {
     expect(renderedUrl).toBe(href);
   });
 
-  it("still blocks executable link destinations", () => {
-    const editor = createTestEditor();
-    let renderedUrl: string | undefined;
-    editor.update(() => {
-      renderedUrl = $createLinkNode("javascript:alert(1)").sanitizeUrl("javascript:alert(1)");
-    });
-    expect(renderedUrl).toBe("about:blank");
-  });
+  // Imported links can reach the renderer without a TOGGLE_LINK_COMMAND.
+  it.each(["javascript:alert(1)", "data:text/html,unsafe", "vbscript:unsafe"])(
+    "sanitizes an existing executable destination %s",
+    (href) => {
+      const editor = createTestEditor();
+      let renderedUrl: string | undefined;
+      editor.update(() => {
+        renderedUrl = $createLinkNode(href).sanitizeUrl(href);
+      });
+      expect(renderedUrl).toBe("about:blank");
+    },
+  );
 });

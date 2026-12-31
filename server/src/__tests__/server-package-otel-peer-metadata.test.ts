@@ -50,6 +50,20 @@ describe("server package OpenTelemetry peer metadata", () => {
     expect(packageJson.peerDependencies?.["@opentelemetry/api"]).toBeUndefined();
   });
 
+  it("documents the exact SDK and exporter versions accepted at startup", () => {
+    const guide = readFileSync(new URL("../../../doc/observability.md", import.meta.url), "utf8");
+    const lines = guide.split("\n");
+    for (const name of [...OPTIONAL_OTEL_PACKAGES, "@opentelemetry/resources"]) {
+      const version = packageJson.peerDependencies?.[name] ?? "";
+      expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+      const instructions = lines.filter(line =>
+        line.includes(`${name}@`) || (line.startsWith("|") && line.includes(name)),
+      );
+      expect(instructions.length, name).toBeGreaterThan(0);
+      for (const line of instructions) expect(line).toContain(version);
+    }
+  });
+
   it.each(["@opentelemetry/resources", "@opentelemetry/otlp-transformer"])(
     "provides %s for explicit company connection tests",
     (packageName) => {

@@ -22,10 +22,11 @@ import {
   AlwaysOnSampler,
   BatchSpanProcessor,
   StackContextManager,
-  WebTracerProvider,
+  TracerProvider,
   type SpanExporter,
   type SpanProcessor,
-} from "@opentelemetry/sdk-trace-web";
+} from "@opentelemetry/sdk-trace";
+import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { FetchInstrumentation } from "@opentelemetry/instrumentation-fetch";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { onCLS, onINP, onLCP, type Metric } from "web-vitals";
@@ -103,7 +104,7 @@ export const UNKNOWN_METHOD_SPAN_NAME = "HTTP";
  * turns it into `paperclip.api.area` and drops it, as for live fetch spans.
  */
 function backfillApiSpans(
-  tracer: ReturnType<WebTracerProvider["getTracer"]>,
+  tracer: ReturnType<TracerProvider["getTracer"]>,
   pageSpan: Span,
   measurement: PageLoadMeasurement,
   entries: readonly PerformanceResourceTiming[],
@@ -179,7 +180,7 @@ export function startTracingSdk(
   };
 
   const buildCommit = typeof __PAPERCLIP_BUILD_COMMIT__ === "string" ? __PAPERCLIP_BUILD_COMMIT__ : null;
-  const provider = new WebTracerProvider({
+  const provider = new TracerProvider({
     resource: resourceFromAttributes({
       "service.name": config.serviceName,
       ...(buildCommit ? { "service.version": buildCommit } : {}),
@@ -187,9 +188,11 @@ export function startTracingSdk(
     }),
     // Sampling is decided once per page session before this chunk loads.
     sampler: new AlwaysOnSampler(),
-    spanProcessors: [routeProcessor, new BatchSpanProcessor(exporter)],
+    spanProcessors: [routeProcessor, new BatchSpanProcessor({ exporter })],
   });
-  provider.register({ contextManager: new PageLoadContextManager(() => openPageSpan) });
+  context.setGlobalContextManager(new PageLoadContextManager(() => openPageSpan).enable());
+  propagation.setGlobalPropagator(new W3CTraceContextPropagator());
+  trace.setGlobalTracerProvider(provider);
   const tracer = provider.getTracer(TRACER_NAME);
 
   const fetchInstrumentation = new FetchInstrumentation({

@@ -1,4 +1,3 @@
-import type { Sandbox as CloudflareSandbox } from "@cloudflare/sandbox";
 import { isAuthorizedRequest } from "./auth.js";
 import { executeInSandbox } from "./exec.js";
 import { shellQuote } from "./helpers.js";
@@ -9,7 +8,7 @@ import {
   DEFAULT_SESSION_ID,
   DEFAULT_TIMEOUT_MS,
   resolveSandbox,
-  applySandboxKeepAlive,
+  type CloudflareSandbox,
   toErrorResponse,
   toJsonResponse,
   type BridgeEnv,
@@ -233,9 +232,9 @@ export async function handleBridgeRequest(request: Request, env: BridgeEnv): Pro
       normalizeId,
     });
 
-    const sandbox = await resolveSandbox(env, sandboxId, { keepAlive, sleepAfter, normalizeId });
-    await applySandboxKeepAlive(sandbox, keepAlive);
+    const sandbox = await resolveSandbox(env, sandboxId);
     try {
+      await sandbox.configureLease({ keepAlive, sleepAfter });
       await ensureWorkspace(sandbox, { remoteCwd, sessionStrategy, sessionId, timeoutMs });
       const result = await executeInSandbox({
         sandbox,
@@ -280,14 +279,14 @@ export async function handleBridgeRequest(request: Request, env: BridgeEnv): Pro
       reuseLease,
       normalizeId,
     });
-    const sandbox = await resolveSandbox(env, providerLeaseId, { keepAlive, sleepAfter, normalizeId });
+    const sandbox = await resolveSandbox(env, providerLeaseId);
     // Guard against orphaning a keepAlive sandbox if workspace setup throws
     // after creation: Paperclip never sees the lease ID in that case, so it
     // can't clean up. Destroy here unless this is a reuseLease handshake
     // (where the sandbox may have been created by a prior acquire and we
     // shouldn't destroy it on a transient setup failure during reattachment).
     try {
-      await applySandboxKeepAlive(sandbox, keepAlive);
+      await sandbox.configureLease({ keepAlive, sleepAfter });
       await ensureWorkspace(sandbox, { remoteCwd, sessionStrategy, sessionId, timeoutMs });
       await writeSentinel(sandbox, {
         providerLeaseId,
@@ -335,17 +334,14 @@ export async function handleBridgeRequest(request: Request, env: BridgeEnv): Pro
     const sessionStrategy = readSessionStrategy(body.sessionStrategy);
     const sessionId = readString(body.sessionId, DEFAULT_SESSION_ID);
     const timeoutMs = readInteger(body.timeoutMs, DEFAULT_TIMEOUT_MS);
-    const sandbox = await resolveSandbox(env, body.providerLeaseId, { keepAlive, sleepAfter, normalizeId });
-    // Resume always reattaches to a providerLeaseId the operator already
-    // owns, so we deliberately do NOT destroy on failure here — the operator
-    // has the ID and can issue an explicit release/destroy. Calling
-    // `getSandbox` is idempotent on the Sandbox SDK side (no new sandbox is
-    // created), so a failed resume doesn't leak a *new* sandbox.
-    await applySandboxKeepAlive(sandbox, keepAlive);
-
-    if (!(await verifySentinel(sandbox, { remoteCwd, sessionStrategy, sessionId, timeoutMs }))) {
+    const sandbox = await resolveSandbox(env, body.providerLeaseId);
+    // Never start a replacement container on resume. Operators can decide
+    // whether to acquire a new lease when the existing workspace is gone.
+    if (!await sandbox.isRunning() ||
+        !await verifySentinel(sandbox, { remoteCwd, sessionStrategy, sessionId, timeoutMs })) {
       return toErrorResponse(409, "sandbox_state_lost", "Cloudflare sandbox state is no longer available.");
     }
+    await sandbox.configureLease({ keepAlive, sleepAfter }, true);
 
     await ensureWorkspace(sandbox, { remoteCwd, sessionStrategy, sessionId, timeoutMs });
     await writeSentinel(sandbox, {
@@ -384,11 +380,7 @@ export async function handleBridgeRequest(request: Request, env: BridgeEnv): Pro
     if (readBoolean(body.reuseLease, false)) {
       return toJsonResponse({ ok: true });
     }
-    const sandbox = await resolveSandbox(env, body.providerLeaseId, {
-      keepAlive: readBoolean(body.keepAlive, false),
-      sleepAfter: "10m",
-      normalizeId: true,
-    });
+    const sandbox = await resolveSandbox(env, body.providerLeaseId);
     await sandbox.destroy().catch(() => undefined);
     return toJsonResponse({ ok: true });
   }
@@ -398,11 +390,7 @@ export async function handleBridgeRequest(request: Request, env: BridgeEnv): Pro
     if (providerLeaseId.length === 0) {
       return toErrorResponse(400, "invalid_request", "providerLeaseId path parameter is required.");
     }
-    const sandbox = await resolveSandbox(env, providerLeaseId, {
-      keepAlive: false,
-      sleepAfter: "10m",
-      normalizeId: true,
-    });
+    const sandbox = await resolveSandbox(env, providerLeaseId);
     await sandbox.destroy().catch(() => undefined);
     return toJsonResponse({ ok: true });
   }
@@ -414,11 +402,7 @@ export async function handleBridgeRequest(request: Request, env: BridgeEnv): Pro
     }
     const sessionStrategy = readSessionStrategy(body.sessionStrategy);
     const sessionId = readString(body.sessionId, DEFAULT_SESSION_ID);
-    const sandbox = await resolveSandbox(env, body.providerLeaseId, {
-      keepAlive: false,
-      sleepAfter: "10m",
-      normalizeId: true,
-    });
+    const sandbox = await resolveSandbox(env, body.providerLeaseId);
     if (body.streamOutput === true) {
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({

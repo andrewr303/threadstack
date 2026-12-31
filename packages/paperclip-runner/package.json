@@ -203,21 +203,21 @@
   "devDependencies": {
     "@paperclipai/paperclip-eval-kernel": "workspace:*",
     "@playwright/test": "^1.65.1",
-    "@types/node": "^24.0.0",
+    "@types/node": "^24.19.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "axe-core": "^4.12.1",
+    "axe-core": "^4.14.1",
     "react": "^19.2.7",
     "react-dom": "^19.3.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
-    "vitest": "^5.0.3"
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
     "@github/copilot-darwin-arm64": "1.0.88",
     "@github/copilot-darwin-x64": "1.0.88",
-    "@github/copilot-linux-x64": "1.0.114"
+    "@github/copilot-linux-x64": "1.0.88"
   }
 }

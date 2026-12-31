@@ -15,7 +15,8 @@ const mockSandboxesCreate = vi.hoisted(() => vi.fn());
 const mockSandboxesFromId = vi.hoisted(() => vi.fn());
 const mockClientClose = vi.hoisted(() => vi.fn());
 
-vi.mock("modal", () => ({
+vi.mock("modal", async (importOriginal) => ({
+  ...await importOriginal<typeof import("modal")>(),
   ModalClient: class MockModalClient {
     apps = { fromName: mockAppFromName };
     images = { fromRegistry: mockImageFromRegistry };
@@ -28,6 +29,7 @@ vi.mock("modal", () => ({
   SandboxTimeoutError: MockSandboxTimeoutError,
 }));
 
+import { OutboundPolicy, OutboundRoute } from "modal";
 import plugin from "./plugin.js";
 
 interface FakeSandboxOverrides {
@@ -65,31 +67,15 @@ function createFakeSandbox(overrides: FakeSandboxOverrides = {}) {
     execCalls.push({ argv, params });
     return overrides.execImpl ? overrides.execImpl(argv, params) : defaultExec(argv, params);
   });
-  const openedFiles: Array<{ path: string; mode: string; written: Uint8Array | null }> = [];
   const sandbox = {
     sandboxId: overrides.id ?? "sb-123",
     exec,
     execCalls,
-    openedFiles,
     setTags: vi.fn().mockResolvedValue(undefined),
     terminate: vi.fn().mockResolvedValue(undefined),
     detach: vi.fn(),
     poll: vi.fn().mockResolvedValue(null),
-    open: vi.fn().mockImplementation(async (path: string, mode: string) => {
-      const entry: { path: string; mode: string; written: Uint8Array | null } = {
-        path,
-        mode,
-        written: null,
-      };
-      openedFiles.push(entry);
-      return {
-        write: vi.fn().mockImplementation(async (data: Uint8Array) => {
-          entry.written = data;
-        }),
-        flush: vi.fn().mockResolvedValue(undefined),
-        close: vi.fn().mockResolvedValue(undefined),
-      };
-    }),
+    filesystem: { writeText: vi.fn().mockResolvedValue(undefined) },
   };
   return sandbox;
 }
@@ -329,9 +315,12 @@ describe("Modal sandbox provider plugin", () => {
 
     const lease = await plugin.definition.onEnvironmentAcquireLease?.({
       ...baseAcquireParams,
-      config: { ...baseConfig, reuseLease: true, workdir: "/srv/work" },
+      config: { ...baseConfig, reuseLease: true, workdir: "/srv/work", cidrAllowlist: ["10.0.0.0/8"] },
     });
 
+    expect(mockSandboxesCreate.mock.calls[0]?.[2].outboundPolicy).toEqual(new OutboundPolicy({
+      routes: [OutboundRoute.ip({ cidrs: ["10.0.0.0/8"] }), OutboundRoute.any().block()],
+    }));
     expect(lease).toEqual({
       providerLeaseId: "sb-acquire",
       metadata: expect.objectContaining({
@@ -607,11 +596,8 @@ describe("Modal sandbox provider plugin", () => {
       cwd: "/srv/work",
     });
 
-    expect(sandbox.openedFiles).toHaveLength(1);
-    expect(sandbox.openedFiles[0]?.path).toMatch(/^\/tmp\/paperclip-stdin-/);
-    expect(sandbox.openedFiles[0]?.mode).toBe("w");
-    expect(sandbox.openedFiles[0]?.written).not.toBeNull();
-    expect(new TextDecoder().decode(sandbox.openedFiles[0]!.written!)).toBe("input payload");
+    expect(sandbox.filesystem.writeText).toHaveBeenCalledOnce();
+    expect(sandbox.filesystem.writeText).toHaveBeenCalledWith("input payload", expect.stringMatching(/^\/tmp\/paperclip-stdin-/));
 
     // First exec is the user command; second is the rm cleanup.
     const userCall = sandbox.execCalls[0]!;

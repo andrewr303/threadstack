@@ -106,9 +106,9 @@ export default defineConfig({
   appType: "mpa",
   plugins: [react(), tailwindcss(), entryAsRoot, htmlAsIndex],
   resolve: {
+    dedupe: ["lexical"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
-      lexical: path.resolve(__dirname, "./node_modules/lexical/dist/Lexical.mjs"),
     },
   },
   cacheDir: path.resolve(__dirname, `node_modules/.vite-artifact-directions-${PORT}`),

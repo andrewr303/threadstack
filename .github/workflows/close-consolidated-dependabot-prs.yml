@@ -1,0 +1,94 @@
+name: Close Dependabot PRs superseded by 112
+
+# This workflow can be removed after #112 lands. Never run PR code with write access.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/close-consolidated-dependabot-prs.yml']
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close-superseded:
+    if: github.repository == 'andrewr303/threadstack'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify the merge and close only the covered updates
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/pulls"
+          # GitHub can report the push before it records the merge.
+          for delay in 0 3 8 15 30; do
+            sleep "$delay"
+            merged=$(gh api "$api/112")
+            if jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .merged == true and .merge_commit_sha == $sha and
+              .base.ref == "main" and .head.repo.full_name == $repo and
+              .head.ref == "codex/consolidate-dependency-updates"
+            ' <<< "$merged" >/dev/null; then
+              break
+            fi
+            if [[ "$delay" == 30 ]]; then
+              echo "This push does not match the merge of #112. No changes made."
+              exit 0
+            fi
+          done
+
+          while read -r number branch; do
+            pr=$(gh api "$api/$number")
+            if jq -e --arg branch "$branch" --arg repo "$GITHUB_REPOSITORY" '
+              .state == "open" and .user.login == "dependabot[bot]" and
+              .base.ref == "main" and .head.repo.full_name == $repo and
+              .head.ref == $branch
+            ' <<< "$pr" >/dev/null; then
+              gh api --method PATCH "$api/$number" -f state=closed --silent
+              echo "Closed #$number"
+            else
+              echo "Skipped #$number (closed or no longer matches)"
+            fi
+          done <<'UPDATES'
+          58 dependabot/github_actions/actions/download-artifact-8.0.2
+          59 dependabot/npm_and_yarn/rollup-4.68.8
+          62 dependabot/npm_and_yarn/packages/plugins/sandbox-providers/daytona/vitest-5.1.2
+          63 dependabot/github_actions/actions/checkout-7.0.1
+          64 dependabot/npm_and_yarn/vitest-5.1.2
+          68 dependabot/npm_and_yarn/cursor/sdk-1.5.2
+          69 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/types/node-24.19.4
+          70 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/cloudflare/sandbox-1.0.3
+          71 dependabot/npm_and_yarn/lexical/clipboard-0.53.0
+          72 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/vitest-5.1.2
+          74 dependabot/npm_and_yarn/ws-8.23.0
+          75 dependabot/npm_and_yarn/i18next-27.2.9
+          77 dependabot/npm_and_yarn/vercel/connect-2.9.6
+          78 dependabot/npm_and_yarn/turbo-2.11.13
+          79 dependabot/npm_and_yarn/types/node-24.19.4
+          80 dependabot/npm_and_yarn/ai-sdk/google-4.0.128
+          81 dependabot/npm_and_yarn/tar-stream-3.3.0
+          82 dependabot/npm_and_yarn/tailwindcss-4.3.5
+          83 dependabot/npm_and_yarn/aws-sdk/client-s3-3.1178.0
+          84 dependabot/npm_and_yarn/yjs-13.6.33
+          85 dependabot/npm_and_yarn/discordjs/ws-2.0.4
+          86 dependabot/npm_and_yarn/tailwindcss/vite-4.3.5
+          87 dependabot/npm_and_yarn/axe-core-4.14.1
+          88 dependabot/npm_and_yarn/storybook/react-vite-10.6.9
+          89 dependabot/npm_and_yarn/opentelemetry/api-1.10.0
+          90 dependabot/npm_and_yarn/acorn-8.19.0
+          92 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/wrangler-4.171.0
+          94 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/cloudflare/workers-types-5.20261202.1
+          95 dependabot/github_actions/actions/setup-node-7.2.0
+          96 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/boxd-sh/sdk-0.3.8
+          97 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/tar-8.1.2
+          98 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/novita-sandbox-2.1.6
+          99 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/e2b-2.67.1
+          100 dependabot/npm_and_yarn/scripts/typecheck-sandbox-providers/modal-0.12.0
+          101 dependabot/npm_and_yarn/packages/plugins/sandbox-providers/daytona/types/node-24.19.5
+          104 dependabot/github_actions/aws-actions/configure-aws-credentials-6.3.3
+          106 dependabot/github_actions/actions/upload-pages-artifact-5.0.1
+          107 dependabot/npm_and_yarn/packages/plugins/sandbox-providers/daytona/typescript-7.1.2
+          110 dependabot/npm_and_yarn/packages/plugins/sandbox-providers/daytona/daytonaio/sdk-0.244.0
+          UPDATES

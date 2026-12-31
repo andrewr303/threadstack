@@ -7,7 +7,7 @@
 // dropped, never retried, so tracing cannot add load to a struggling page.
 
 import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
-import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-web";
+import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace";
 
 /** `ExportResultCode` from `@opentelemetry/core`: 0 = SUCCESS, 1 = FAILED. */
 const SUCCESS = 0;
