@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { SettingsRecord, StoredHandleRecord } from '../../core/schema.js';
 import { exportPortableBundle } from '../../core/adapters.js';
+import { saveMigrationBackup, type SaveBackupPicker } from '../../core/backup.js';
 import { importFiles, readJsonlTree, type DirectoryHandleLike, type ImportFileInput, type ImportReport } from '../../core/importers.js';
 import { seedSyntheticWorkbenchLibrary, generate652ChatGPTExportFixture } from '../../core/synthetic-fixtures.js';
 import { parseChatGPTExport } from '../../core/adapters.js';
@@ -19,6 +20,7 @@ interface Props {
 }
 
 type PickerWindow = Window & {
+  showSaveFilePicker?: SaveBackupPicker;
   showDirectoryPicker?: (opts?: { id?: string; mode?: 'read' }) => Promise<DirectoryHandleLike>;
 };
 
@@ -66,6 +68,9 @@ export function ImportDialog({ dialogRef, settings, onImported, onOpenThread, on
   const [result, setResult] = useState<string | null>(null);
   const [pasteText, setPasteText] = useState('');
   const [exportText, setExportText] = useState('');
+  const [backupStatus, setBackupStatus] = useState('');
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const backupAbort = useRef<AbortController | null>(null);
   const [folders, setFolders] = useState<StoredHandleRecord[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dirInputRef = useRef<HTMLInputElement | null>(null);
@@ -73,6 +78,31 @@ export function ImportDialog({ dialogRef, settings, onImported, onOpenThread, on
 
   const refreshFolders = () => void sharedDb.handles.toArray().then(setFolders);
   useEffect(refreshFolders, []);
+  useEffect(() => () => backupAbort.current?.abort(), []);
+
+  const exportBackup = async () => {
+    if (backupAbort.current) return;
+    const controller = new AbortController();
+    const picker = window as PickerWindow;
+    backupAbort.current = controller;
+    setExportingBackup(true);
+    setBackupStatus('Exporting library');
+    try {
+      const status = await saveMigrationBackup(
+        sharedDb,
+        picker.showSaveFilePicker?.bind(picker),
+        { extensionId: chrome.runtime.id, extensionVersion: chrome.runtime.getManifest().version },
+        controller.signal,
+        () => setBackupStatus('Saving backup'),
+      );
+      setBackupStatus(status === 'saved' ? 'Backup saved' : status === 'unavailable' ? 'Open ThreadStack in a full tab to save a backup.' : '');
+    } catch {
+      setBackupStatus(controller.signal.aborted ? '' : 'Could not save the backup. Try again.');
+    } finally {
+      backupAbort.current = null;
+      setExportingBackup(false);
+    }
+  };
 
   const run = async (label: string, work: () => Promise<string>) => {
     setBusy(label);
@@ -124,6 +154,11 @@ export function ImportDialog({ dialogRef, settings, onImported, onOpenThread, on
       id="tk-import-export-dialog"
       className="tk-modal-dialog tk-modal-wide"
       aria-label="Import and export conversations"
+      onCancel={(event) => {
+        if (!backupAbort.current) return;
+        event.preventDefault();
+        if (backupStatus === 'Exporting library') backupAbort.current.abort();
+      }}
       onClose={onClosed}
     >
       <h2 className="tk-section-h2" style={{ marginBottom: 8 }}>
@@ -276,7 +311,17 @@ export function ImportDialog({ dialogRef, settings, onImported, onOpenThread, on
           >
             Download Portable JSON
           </button>
+          <button type="button" className="tk-btn" disabled={exportingBackup} onClick={() => void exportBackup()}>
+            Export library backup
+          </button>
+          {exportingBackup && backupStatus === 'Exporting library' && (
+            <button type="button" className="tk-btn" onClick={() => backupAbort.current?.abort()}>
+              Cancel
+            </button>
+          )}
         </div>
+        <p className="tk-settings-note">Includes private threads and notes. Keep this file private.</p>
+        <div role="status" aria-live="polite">{backupStatus}</div>
         {exportText && (
           <textarea
             readOnly
@@ -322,7 +367,7 @@ export function ImportDialog({ dialogRef, settings, onImported, onOpenThread, on
       </details>
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
-        <button type="button" className="tk-btn" onClick={() => dialogRef.current?.close()}>
+        <button type="button" className="tk-btn" disabled={exportingBackup} onClick={() => dialogRef.current?.close()}>
           Close
         </button>
       </div>
